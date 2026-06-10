@@ -3,13 +3,18 @@ package com.suhaas.taskmaster.ui.screens
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.suhaas.taskmaster.domain.model.Task
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -18,6 +23,9 @@ fun InboxScreen(
 ) {
     val tasks by viewModel.tasks.collectAsStateWithLifecycle()
     var text by remember { mutableStateOf("") }
+
+    // Tracks which task (if any) currently has the date picker open
+    var taskPickingDate by remember { mutableStateOf<Task?>(null) }
 
     Scaffold(
         topBar = { TopAppBar(title = { Text("Inbox") }) }
@@ -57,11 +65,58 @@ fun InboxScreen(
                                 checked = task.isCompleted,
                                 onCheckedChange = { viewModel.toggleComplete(task) }
                             )
-                            Text(text = task.title)
+                            Text(
+                                text = task.title,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(onClick = { taskPickingDate = task }) {
+                                Icon(
+                                    imageVector = Icons.Default.DateRange,
+                                    contentDescription = "Set due date",
+                                    tint = if (task.dueDate != null)
+                                        MaterialTheme.colorScheme.primary
+                                    else
+                                        Color.Gray
+                                )
+                            }
+                            IconButton(onClick = { viewModel.deleteTask(task) }) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = "Delete task"
+                                )
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+
+    // The date picker dialog — only shows when a task is selected
+    if (taskPickingDate != null) {
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = taskPickingDate?.dueDate
+        )
+        DatePickerDialog(
+            onDismissRequest = { taskPickingDate = null },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.setDueDate(
+                        taskPickingDate!!,
+                        datePickerState.selectedDateMillis
+                    )
+                    taskPickingDate = null
+                }) {
+                    Text("OK")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { taskPickingDate = null }) {
+                    Text("Cancel")
+                }
+            }
+        ) {
+            DatePicker(state = datePickerState)
         }
     }
 }

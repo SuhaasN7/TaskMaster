@@ -14,12 +14,20 @@ class TaskRepository @Inject constructor(
 ) {
     fun getTasks(): Flow<List<Task>> =
         dao.getAllTasks().map { list ->
-            list.map { Task(it.id, it.title, it.notes, it.isCompleted) }
+            list.map {
+                Task(
+                    id = it.id,
+                    title = it.title,
+                    notes = it.notes,
+                    isCompleted = it.isCompleted,
+                    dueDate = it.dueDate
+                )
+            }
         }
 
     suspend fun addTask(title: String) {
         dao.insertTask(TaskEntity(title = title))
-    }   // ← addTask closes HERE, on its own
+    }
 
     suspend fun toggleComplete(task: Task) {
         val entity = TaskEntity(
@@ -27,9 +35,32 @@ class TaskRepository @Inject constructor(
             title = task.title,
             notes = task.notes,
             isCompleted = !task.isCompleted,
-            dueDate = null,
+            dueDate = task.dueDate,
             createdAt = System.currentTimeMillis()
         )
         dao.updateTask(entity)
-    }   // ← toggleComplete closes here
+    }
+
+    suspend fun deleteTask(task: Task) {
+        val entity = TaskEntity(
+            id = task.id,
+            title = task.title,
+            notes = task.notes,
+            isCompleted = task.isCompleted,
+            dueDate = task.dueDate,
+            createdAt = System.currentTimeMillis()
+        )
+        dao.deleteTask(entity)
+    }
+    suspend fun updateTask(task: Task) {
+        val entity = TaskEntity(
+            id = task.id,
+            title = task.title,
+            notes = task.notes,
+            isCompleted = task.isCompleted,
+            dueDate = task.dueDate,
+            createdAt = System.currentTimeMillis()
+        )
+        dao.updateTask(entity)
+    }
 }

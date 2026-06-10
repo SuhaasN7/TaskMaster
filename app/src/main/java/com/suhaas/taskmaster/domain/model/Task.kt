@@ -4,5 +4,6 @@ data class Task(
     val id: Long = 0,
     val title: String,
     val notes: String = "",
-    val isCompleted: Boolean = false
+    val isCompleted: Boolean = false,
+    val dueDate: Long? = null
 )

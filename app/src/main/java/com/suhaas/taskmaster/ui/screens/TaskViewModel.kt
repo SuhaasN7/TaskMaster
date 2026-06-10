@@ -34,4 +34,14 @@ class TaskViewModel @Inject constructor(
             repository.toggleComplete(task)
         }
     }
+    fun deleteTask(task: Task) {
+        viewModelScope.launch {
+            repository.deleteTask(task)
+        }
+    }
+    fun setDueDate(task: Task, dueDate: Long?) {
+        viewModelScope.launch {
+            repository.updateTask(task.copy(dueDate = dueDate))
+        }
+    }
 }
