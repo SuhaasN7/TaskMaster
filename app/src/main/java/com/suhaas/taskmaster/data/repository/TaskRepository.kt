@@ -20,9 +20,10 @@ class TaskRepository @Inject constructor(
                     title = it.title,
                     notes = it.notes,
                     isCompleted = it.isCompleted,
-                    dueDate = it.dueDate
+                    dueDate = it.dueDate,
+                    createdAt = it.createdAt
                 )
-            }
+            }.sortedBy { it.isCompleted }
         }
 
     suspend fun addTask(title: String, dueDate: Long? = null) {
@@ -30,37 +31,24 @@ class TaskRepository @Inject constructor(
     }
 
     suspend fun toggleComplete(task: Task) {
-        val entity = TaskEntity(
-            id = task.id,
-            title = task.title,
-            notes = task.notes,
-            isCompleted = !task.isCompleted,
-            dueDate = task.dueDate,
-            createdAt = System.currentTimeMillis()
-        )
-        dao.updateTask(entity)
+        dao.updateTask(task.toEntity(isCompleted = !task.isCompleted))
     }
 
     suspend fun deleteTask(task: Task) {
-        val entity = TaskEntity(
-            id = task.id,
-            title = task.title,
-            notes = task.notes,
-            isCompleted = task.isCompleted,
-            dueDate = task.dueDate,
-            createdAt = System.currentTimeMillis()
-        )
-        dao.deleteTask(entity)
+        dao.deleteTask(task.toEntity())
     }
+
     suspend fun updateTask(task: Task) {
-        val entity = TaskEntity(
-            id = task.id,
-            title = task.title,
-            notes = task.notes,
-            isCompleted = task.isCompleted,
-            dueDate = task.dueDate,
-            createdAt = System.currentTimeMillis()
-        )
-        dao.updateTask(entity)
+        dao.updateTask(task.toEntity())
     }
+
+    private fun Task.toEntity(isCompleted: Boolean = this.isCompleted) =
+        TaskEntity(
+            id = id,
+            title = title,
+            notes = notes,
+            isCompleted = isCompleted,
+            dueDate = dueDate,
+            createdAt = createdAt
+        )
 }

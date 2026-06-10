@@ -5,5 +5,6 @@ data class Task(
     val title: String,
     val notes: String = "",
     val isCompleted: Boolean = false,
-    val dueDate: Long? = null
+    val dueDate: Long? = null,
+    val createdAt: Long = System.currentTimeMillis()
 )

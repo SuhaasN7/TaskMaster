@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.suhaas.taskmaster.domain.model.Task
 import com.suhaas.taskmaster.ui.components.CircularCheckbox
+import androidx.compose.ui.text.style.TextDecoration
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -88,6 +89,14 @@ fun TaskListScreen(
                         Text(
                             text = task.title,
                             style = MaterialTheme.typography.bodyLarge,
+                            textDecoration = if (task.isCompleted)
+                                TextDecoration.LineThrough
+                            else
+                                TextDecoration.None,
+                            color = if (task.isCompleted)
+                                MaterialTheme.colorScheme.secondary
+                            else
+                                MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f)
                         )
                         IconButton(onClick = { taskPickingDate = task }) {
