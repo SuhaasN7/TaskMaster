@@ -19,5 +19,17 @@ class TaskRepository @Inject constructor(
 
     suspend fun addTask(title: String) {
         dao.insertTask(TaskEntity(title = title))
-    }
+    }   // ← addTask closes HERE, on its own
+
+    suspend fun toggleComplete(task: Task) {
+        val entity = TaskEntity(
+            id = task.id,
+            title = task.title,
+            notes = task.notes,
+            isCompleted = !task.isCompleted,
+            dueDate = null,
+            createdAt = System.currentTimeMillis()
+        )
+        dao.updateTask(entity)
+    }   // ← toggleComplete closes here
 }

@@ -29,4 +29,9 @@ class TaskViewModel @Inject constructor(
             repository.addTask(title)
         }
     }
+    fun toggleComplete(task: Task) {
+        viewModelScope.launch {
+            repository.toggleComplete(task)
+        }
+    }
 }
