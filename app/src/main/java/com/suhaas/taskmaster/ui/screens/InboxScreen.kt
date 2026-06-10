@@ -1,200 +1,25 @@
 package com.suhaas.taskmaster.ui.screens
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.Composable
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.suhaas.taskmaster.domain.model.Task
-import com.suhaas.taskmaster.ui.components.CircularCheckbox
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InboxScreen(
+    onMenuClick: () -> Unit,
     viewModel: TaskViewModel = hiltViewModel()
 ) {
     val tasks by viewModel.tasks.collectAsStateWithLifecycle()
 
-    var taskPickingDate by remember { mutableStateOf<Task?>(null) }
-    var showAddDialog by remember { mutableStateOf(false) }
-
-    Scaffold(
-        topBar = { TopAppBar(title = { Text("Inbox") }) },
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = { showAddDialog = true },
-                shape = CircleShape,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = "Add task"
-                )
-            }
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(16.dp)
-        ) {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                items(tasks) { task ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 0.5.dp)
-                    ) {
-                        CircularCheckbox(
-                            checked = task.isCompleted,
-                            onCheckedChange = { viewModel.toggleComplete(task) }
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            text = task.title,
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(onClick = { taskPickingDate = task }) {
-                            Icon(
-                                imageVector = Icons.Default.DateRange,
-                                contentDescription = "Set due date",
-                                tint = if (task.dueDate != null)
-                                    MaterialTheme.colorScheme.primary
-                                else
-                                    MaterialTheme.colorScheme.secondary
-                            )
-                        }
-                        IconButton(onClick = { viewModel.deleteTask(task) }) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = "Delete task",
-                                tint = MaterialTheme.colorScheme.secondary
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // Date picker dialog
-    if (taskPickingDate != null) {
-        val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = taskPickingDate?.dueDate
-        )
-        DatePickerDialog(
-            onDismissRequest = { taskPickingDate = null },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.setDueDate(
-                        taskPickingDate!!,
-                        datePickerState.selectedDateMillis
-                    )
-                    taskPickingDate = null
-                }) {
-                    Text("OK")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { taskPickingDate = null }) {
-                    Text("Cancel")
-                }
-            }
-        ) {
-            DatePicker(state = datePickerState)
-        }
-    }
-
-    // Add task dialog
-    // Add task dialog
-    if (showAddDialog) {
-        var newTaskText by remember { mutableStateOf("") }
-        var newTaskDate by remember { mutableStateOf<Long?>(null) }
-        var showDatePickerInDialog by remember { mutableStateOf(false) }
-
-        AlertDialog(
-            onDismissRequest = { showAddDialog = false },
-            title = { Text("New Task") },
-            text = {
-                Column {
-                    OutlinedTextField(
-                        value = newTaskText,
-                        onValueChange = { newTaskText = it },
-                        label = { Text("Task name") },
-                        singleLine = true
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    TextButton(onClick = { showDatePickerInDialog = true }) {
-                        Icon(
-                            imageVector = Icons.Default.DateRange,
-                            contentDescription = null,
-                            tint = if (newTaskDate != null)
-                                MaterialTheme.colorScheme.primary
-                            else
-                                MaterialTheme.colorScheme.secondary
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = if (newTaskDate != null)
-                                formatDueDate(newTaskDate!!)
-                            else
-                                "Set date"
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.addTask(newTaskText, newTaskDate)
-                    showAddDialog = false
-                }) {
-                    Text("Add")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
-
-        // Date picker that opens from inside the add dialog
-        if (showDatePickerInDialog) {
-            val datePickerState = rememberDatePickerState(
-                initialSelectedDateMillis = newTaskDate
-            )
-            DatePickerDialog(
-                onDismissRequest = { showDatePickerInDialog = false },
-                confirmButton = {
-                    TextButton(onClick = {
-                        newTaskDate = datePickerState.selectedDateMillis
-                        showDatePickerInDialog = false
-                    }) {
-                        Text("OK")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showDatePickerInDialog = false }) {
-                        Text("Cancel")
-                    }
-                }
-            ) {
-                DatePicker(state = datePickerState)
-            }
-        }
-    }
+    TaskListScreen(
+        title = "Inbox",
+        tasks = tasks,
+        onMenuClick = onMenuClick,
+        onToggleComplete = { viewModel.toggleComplete(it) },
+        onDeleteTask = { viewModel.deleteTask(it) },
+        onSetDueDate = { task, date -> viewModel.setDueDate(task, date) },
+        onAddTask = { title, date -> viewModel.addTask(title, date) }
+    )
 }

@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import com.suhaas.taskmaster.ui.screens.InboxScreen
 import com.suhaas.taskmaster.ui.theme.TaskMasterTheme
 import dagger.hilt.android.AndroidEntryPoint
+import com.suhaas.taskmaster.ui.navigation.AppNavigation
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -21,7 +22,7 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    InboxScreen()
+                    AppNavigation()
                 }
             }
         }
