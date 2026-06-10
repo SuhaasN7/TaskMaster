@@ -11,11 +11,13 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.animateColorAsState
 
 @Composable
 fun CircularCheckbox(
@@ -23,20 +25,27 @@ fun CircularCheckbox(
     onCheckedChange: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val backgroundColor by animateColorAsState(
+        targetValue = if (checked) MaterialTheme.colorScheme.primary else Color.Transparent,
+        label = "checkboxBackground"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (checked)
+            MaterialTheme.colorScheme.primary
+        else
+            MaterialTheme.colorScheme.secondary,
+        label = "checkboxBorder"
+    )
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(24.dp)
             .clip(CircleShape)
-            .background(
-                if (checked) MaterialTheme.colorScheme.primary else Color.Transparent
-            )
+            .background(backgroundColor)
             .border(
                 width = 1.5.dp,
-                color = if (checked)
-                    MaterialTheme.colorScheme.primary
-                else
-                    MaterialTheme.colorScheme.secondary,
+                color = borderColor,
                 shape = CircleShape
             )
             .clickable { onCheckedChange() }
