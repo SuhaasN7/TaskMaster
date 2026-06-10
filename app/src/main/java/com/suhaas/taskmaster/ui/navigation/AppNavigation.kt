@@ -18,6 +18,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.suhaas.taskmaster.ui.screens.InboxScreen
 import kotlinx.coroutines.launch
+import com.suhaas.taskmaster.ui.screens.TodayScreen
+import com.suhaas.taskmaster.ui.screens.UpcomingScreen
 
 object Routes {
     const val INBOX = "inbox"
@@ -75,7 +77,16 @@ fun AppNavigation() {
                     onMenuClick = { scope.launch { drawerState.open() } }
                 )
             }
-            // Today and Upcoming will go here later
+            composable(Routes.TODAY) {
+                TodayScreen(
+                    onMenuClick = { scope.launch { drawerState.open() } }
+                )
+            }
+            composable(Routes.UPCOMING) {
+                UpcomingScreen(
+                    onMenuClick = { scope.launch { drawerState.open() } }
+                )
+            }
         }
     }
 }
