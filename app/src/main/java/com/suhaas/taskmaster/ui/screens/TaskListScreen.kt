@@ -72,11 +72,12 @@ fun TaskListScreen(
                 .padding(16.dp)
         ) {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                items(tasks) { task ->
+                items(tasks, key = { it.id }) { task ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .animateItem()
                             .padding(vertical = 0.5.dp)
                     ) {
                         CircularCheckbox(
