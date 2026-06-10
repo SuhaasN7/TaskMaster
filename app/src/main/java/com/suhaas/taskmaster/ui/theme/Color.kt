@@ -2,10 +2,9 @@ package com.suhaas.taskmaster.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val Purple80 = Color(0xFFD0BCFF)
-val PurpleGrey80 = Color(0xFFCCC2DC)
-val Pink80 = Color(0xFFEFB8C8)
-
-val Purple40 = Color(0xFF6650a4)
-val PurpleGrey40 = Color(0xFF625b71)
-val Pink40 = Color(0xFF7D5260)
+// Things3-inspired palette
+val Things3Blue = Color(0xFF3D7BF5)        // signature accent — checkboxes, today star
+val Things3Background = Color(0xFFFAFAFA)  // soft off-white, never pure white
+val Things3Surface = Color(0xFFFFFFFF)     // cards sit slightly brighter than the bg
+val Things3TextPrimary = Color(0xFF1A1A1A) // soft near-black for titles
+val Things3TextSecondary = Color(0xFF8E8E93) // muted gray for dates, hints, dividers

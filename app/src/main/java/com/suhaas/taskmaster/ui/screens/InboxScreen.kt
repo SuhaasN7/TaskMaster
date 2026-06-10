@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.suhaas.taskmaster.domain.model.Task
+import com.suhaas.taskmaster.ui.components.CircularCheckbox
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -61,10 +62,12 @@ fun InboxScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.padding(8.dp)
                         ) {
-                            Checkbox(
+                            CircularCheckbox(
                                 checked = task.isCompleted,
                                 onCheckedChange = { viewModel.toggleComplete(task) }
                             )
+                            Spacer(Modifier.width(12.dp))
+
                             Text(
                                 text = task.title,
                                 modifier = Modifier.weight(1f)
