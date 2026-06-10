@@ -25,8 +25,8 @@ class TaskRepository @Inject constructor(
             }
         }
 
-    suspend fun addTask(title: String) {
-        dao.insertTask(TaskEntity(title = title))
+    suspend fun addTask(title: String, dueDate: Long? = null) {
+        dao.insertTask(TaskEntity(title = title, dueDate = dueDate))
     }
 
     suspend fun toggleComplete(task: Task) {

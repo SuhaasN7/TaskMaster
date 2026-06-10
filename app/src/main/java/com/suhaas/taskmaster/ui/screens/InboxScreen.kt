@@ -120,22 +120,46 @@ fun InboxScreen(
     }
 
     // Add task dialog
+    // Add task dialog
     if (showAddDialog) {
         var newTaskText by remember { mutableStateOf("") }
+        var newTaskDate by remember { mutableStateOf<Long?>(null) }
+        var showDatePickerInDialog by remember { mutableStateOf(false) }
+
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
             title = { Text("New Task") },
             text = {
-                OutlinedTextField(
-                    value = newTaskText,
-                    onValueChange = { newTaskText = it },
-                    label = { Text("Task name") },
-                    singleLine = true
-                )
+                Column {
+                    OutlinedTextField(
+                        value = newTaskText,
+                        onValueChange = { newTaskText = it },
+                        label = { Text("Task name") },
+                        singleLine = true
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = { showDatePickerInDialog = true }) {
+                        Icon(
+                            imageVector = Icons.Default.DateRange,
+                            contentDescription = null,
+                            tint = if (newTaskDate != null)
+                                MaterialTheme.colorScheme.primary
+                            else
+                                MaterialTheme.colorScheme.secondary
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (newTaskDate != null)
+                                formatDueDate(newTaskDate!!)
+                            else
+                                "Set date"
+                        )
+                    }
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    viewModel.addTask(newTaskText)
+                    viewModel.addTask(newTaskText, newTaskDate)
                     showAddDialog = false
                 }) {
                     Text("Add")
@@ -147,5 +171,30 @@ fun InboxScreen(
                 }
             }
         )
+
+        // Date picker that opens from inside the add dialog
+        if (showDatePickerInDialog) {
+            val datePickerState = rememberDatePickerState(
+                initialSelectedDateMillis = newTaskDate
+            )
+            DatePickerDialog(
+                onDismissRequest = { showDatePickerInDialog = false },
+                confirmButton = {
+                    TextButton(onClick = {
+                        newTaskDate = datePickerState.selectedDateMillis
+                        showDatePickerInDialog = false
+                    }) {
+                        Text("OK")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showDatePickerInDialog = false }) {
+                        Text("Cancel")
+                    }
+                }
+            ) {
+                DatePicker(state = datePickerState)
+            }
+        }
     }
 }

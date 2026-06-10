@@ -23,10 +23,10 @@ class TaskViewModel @Inject constructor(
             initialValue = emptyList()
         )
 
-    fun addTask(title: String) {
+    fun addTask(title: String, dueDate: Long? = null) {
         if (title.isBlank()) return
         viewModelScope.launch {
-            repository.addTask(title)
+            repository.addTask(title, dueDate)
         }
     }
     fun toggleComplete(task: Task) {
