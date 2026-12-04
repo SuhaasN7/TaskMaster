@@ -6,5 +6,6 @@ data class Task(
     val notes: String = "",
     val isCompleted: Boolean = false,
     val dueDate: Long? = null,
+    val priority: Priority = Priority.NONE,
     val createdAt: Long = System.currentTimeMillis()
 )

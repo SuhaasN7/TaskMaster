@@ -23,7 +23,8 @@ import androidx.compose.animation.animateColorAsState
 fun CircularCheckbox(
     checked: Boolean,
     onCheckedChange: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    uncheckedBorderColor: Color = MaterialTheme.colorScheme.secondary
 ) {
     val backgroundColor by animateColorAsState(
         targetValue = if (checked) MaterialTheme.colorScheme.primary else Color.Transparent,
@@ -33,7 +34,7 @@ fun CircularCheckbox(
         targetValue = if (checked)
             MaterialTheme.colorScheme.primary
         else
-            MaterialTheme.colorScheme.secondary,
+            uncheckedBorderColor,
         label = "checkboxBorder"
     )
 

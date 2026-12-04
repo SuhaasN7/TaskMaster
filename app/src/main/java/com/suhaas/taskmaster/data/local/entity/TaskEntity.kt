@@ -16,5 +16,7 @@ data class TaskEntity(
 
     val dueDate: Long? = null,
 
+    val priority: Int = 0,
+
     val createdAt: Long = System.currentTimeMillis()
 )

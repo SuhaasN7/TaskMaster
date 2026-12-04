@@ -3,6 +3,7 @@ package com.suhaas.taskmaster.ui.screens
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.suhaas.taskmaster.data.repository.TaskRepository
+import com.suhaas.taskmaster.domain.model.Priority
 import com.suhaas.taskmaster.domain.model.Task
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -41,10 +42,10 @@ class TaskViewModel @Inject constructor(
             initialValue = emptyList()
         )
 
-    fun addTask(title: String, dueDate: Long? = null) {
+    fun addTask(title: String, dueDate: Long? = null, priority: Priority = Priority.NONE) {
         if (title.isBlank()) return
         viewModelScope.launch {
-            repository.addTask(title, dueDate)
+            repository.addTask(title, dueDate, priority)
         }
     }
 
@@ -63,6 +64,12 @@ class TaskViewModel @Inject constructor(
     fun setDueDate(task: Task, dueDate: Long?) {
         viewModelScope.launch {
             repository.updateTask(task.copy(dueDate = dueDate))
+        }
+    }
+
+    fun setPriority(task: Task, priority: Priority) {
+        viewModelScope.launch {
+            repository.updateTask(task.copy(priority = priority))
         }
     }
 

@@ -20,6 +20,7 @@ fun InboxScreen(
         onToggleComplete = { viewModel.toggleComplete(it) },
         onDeleteTask = { viewModel.deleteTask(it) },
         onSetDueDate = { task, date -> viewModel.setDueDate(task, date) },
-        onAddTask = { title, date -> viewModel.addTask(title, date) }
+        onSetPriority = { task, priority -> viewModel.setPriority(task, priority) },
+        onAddTask = { title, date, priority -> viewModel.addTask(title, date, priority) }
     )
 }

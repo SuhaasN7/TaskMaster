@@ -24,7 +24,9 @@ object DatabaseModule {
             context,
             TaskMasterDatabase::class.java,
             "taskmaster_db"
-        ).build()
+        )
+            .addMigrations(TaskMasterDatabase.MIGRATION_1_2)
+            .build()
     }
 
     @Provides
