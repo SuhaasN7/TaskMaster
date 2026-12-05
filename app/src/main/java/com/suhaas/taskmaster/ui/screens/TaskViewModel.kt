@@ -3,20 +3,44 @@ package com.suhaas.taskmaster.ui.screens
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.suhaas.taskmaster.data.repository.TaskRepository
+import com.suhaas.taskmaster.domain.model.Area
+import com.suhaas.taskmaster.domain.model.Attachment
+import com.suhaas.taskmaster.domain.model.AttachmentType
+import com.suhaas.taskmaster.domain.model.PomodoroPhase
 import com.suhaas.taskmaster.domain.model.Priority
+import com.suhaas.taskmaster.domain.model.Project
+import com.suhaas.taskmaster.domain.model.ProjectHeading
+import com.suhaas.taskmaster.domain.model.RecurrenceRule
+import com.suhaas.taskmaster.domain.model.Reminder
+import com.suhaas.taskmaster.domain.model.ScheduleBucket
+import com.suhaas.taskmaster.domain.model.Subtask
 import com.suhaas.taskmaster.domain.model.Task
+import com.suhaas.taskmaster.domain.model.TaskStatus
+import com.suhaas.taskmaster.domain.model.TimeSession
+import com.suhaas.taskmaster.domain.model.TimeSessionStatus
+import com.suhaas.taskmaster.domain.model.TimeTrackingMode
+import com.suhaas.taskmaster.notification.ReminderScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.util.Calendar
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import javax.inject.Inject
 
 @HiltViewModel
 class TaskViewModel @Inject constructor(
-    private val repository: TaskRepository
+    private val repository: TaskRepository,
+    private val reminderScheduler: ReminderScheduler
 ) : ViewModel() {
 
     val tasks: StateFlow<List<Task>> = repository.getTasks()
@@ -26,26 +50,162 @@ class TaskViewModel @Inject constructor(
             initialValue = emptyList()
         )
 
-    val todayTasks: StateFlow<List<Task>> = repository.getTasks()
-        .map { list -> list.filter { it.dueDate != null && isToday(it.dueDate) } }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyList()
-        )
+    val inboxTasks: StateFlow<List<Task>> = tasks
+        .map { list ->
+            list.filter {
+                it.status == TaskStatus.OPEN && it.scheduleBucket == ScheduleBucket.INBOX
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val upcomingTasks: StateFlow<List<Task>> = repository.getTasks()
-        .map { list -> list.filter { it.dueDate != null && isFuture(it.dueDate) } }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyList()
-        )
+    val todayTasks: StateFlow<List<Task>> = tasks
+        .map { list ->
+            val today = LocalDate.now().toEpochDay()
+            list.filter { task ->
+                val isEvening = task.scheduleBucket == ScheduleBucket.EVENING
+                val scheduledForTodayOrPast = task.scheduledDateEpochDay != null && task.scheduledDateEpochDay <= today
+                val isTodayBucket = task.scheduleBucket == ScheduleBucket.TODAY
+                val openToday = task.status == TaskStatus.OPEN && !isEvening && (isTodayBucket || scheduledForTodayOrPast)
+                val completedToday = task.status == TaskStatus.COMPLETED && !isEvening && isCompletedToday(task, today) &&
+                    (isTodayBucket || scheduledForTodayOrPast)
+                openToday || completedToday
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    fun addTask(title: String, dueDate: Long? = null, priority: Priority = Priority.NONE) {
+    val eveningTasks: StateFlow<List<Task>> = tasks
+        .map { list ->
+            val today = LocalDate.now().toEpochDay()
+            list.filter { task ->
+                task.scheduleBucket == ScheduleBucket.EVENING &&
+                    (task.status == TaskStatus.OPEN || isCompletedToday(task, today))
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val upcomingTasks: StateFlow<List<Task>> = tasks
+        .map { list ->
+            val today = LocalDate.now().toEpochDay()
+            list.filter { task ->
+                task.status == TaskStatus.OPEN &&
+                    task.scheduledDateEpochDay != null &&
+                    task.scheduledDateEpochDay > today
+            }.sortedWith(
+                compareBy<Task> { it.scheduledDateEpochDay }
+                    .thenBy { it.scheduledTimeMinutes ?: Int.MAX_VALUE }
+                    .thenByDescending { it.priority.level }
+            )
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val anytimeTasks: StateFlow<List<Task>> = tasks
+        .map { list ->
+            list.filter {
+                it.status == TaskStatus.OPEN && it.scheduleBucket == ScheduleBucket.ANYTIME
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val somedayTasks: StateFlow<List<Task>> = tasks
+        .map { list ->
+            list.filter {
+                it.status == TaskStatus.OPEN && it.scheduleBucket == ScheduleBucket.SOMEDAY
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val logbookTasks: StateFlow<List<Task>> = tasks
+        .map { list ->
+            list.filter {
+                it.status == TaskStatus.COMPLETED || it.status == TaskStatus.CANCELED
+            }.sortedByDescending { it.completedAt ?: it.updatedAt }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val areas: StateFlow<List<Area>> = repository.getAreas()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val projects: StateFlow<List<Project>> = repository.getProjects()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val activeTimeSession: StateFlow<TimeSession?> = repository.getActiveTimeSession()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    private val _timerElapsedSeconds = MutableStateFlow(0)
+    val timerElapsedSeconds: StateFlow<Int> = _timerElapsedSeconds.asStateFlow()
+
+    private var tickerJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            activeTimeSession.collectLatest { session ->
+                tickerJob?.cancel()
+                if (session == null) {
+                    _timerElapsedSeconds.value = 0
+                } else {
+                    _timerElapsedSeconds.value = session.elapsedSeconds
+                    if (session.status == TimeSessionStatus.RUNNING) {
+                        tickerJob = viewModelScope.launch {
+                            var current = session.elapsedSeconds
+                            while (true) {
+                                delay(1000L)
+                                current += 1
+                                _timerElapsedSeconds.value = current
+                                val target = session.targetDurationSeconds
+                                if (session.mode == TimeTrackingMode.POMODORO && target != null && current >= target) {
+                                    repository.updateTimeSession(
+                                        session.copy(
+                                            status = TimeSessionStatus.COMPLETED,
+                                            elapsedSeconds = target,
+                                            endedAtMillis = System.currentTimeMillis()
+                                        )
+                                    )
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // --- Task CRUD ---
+
+    fun addTask(
+        title: String,
+        dueDate: Long? = null,
+        priority: Priority = Priority.NONE,
+        notes: String = "",
+        scheduleBucket: ScheduleBucket? = null,
+        scheduledTimeMinutes: Int? = null,
+        deadlineEpochDay: Long? = null,
+        areaId: Long? = null,
+        projectId: Long? = null,
+        headingId: Long? = null,
+        recurrenceRule: RecurrenceRule = RecurrenceRule()
+    ) {
         if (title.isBlank()) return
         viewModelScope.launch {
-            repository.addTask(title, dueDate, priority)
+            repository.addTask(
+                title = title.trim(),
+                dueDate = dueDate,
+                priority = priority,
+                notes = notes,
+                scheduleBucket = scheduleBucket,
+                scheduledTimeMinutes = scheduledTimeMinutes,
+                deadlineEpochDay = deadlineEpochDay,
+                areaId = areaId,
+                projectId = projectId,
+                headingId = headingId,
+                recurrenceRule = recurrenceRule
+            )
+        }
+    }
+
+    fun updateTask(task: Task) {
+        viewModelScope.launch {
+            repository.updateTask(task)
         }
     }
 
@@ -55,42 +215,295 @@ class TaskViewModel @Inject constructor(
         }
     }
 
+    fun cancelTask(task: Task) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val nextStatus = if (task.status == TaskStatus.CANCELED) TaskStatus.OPEN else TaskStatus.CANCELED
+            repository.updateTask(
+                task.copy(
+                    status = nextStatus,
+                    completedAt = if (nextStatus == TaskStatus.CANCELED) now else null
+                )
+            )
+        }
+    }
+
     fun deleteTask(task: Task) {
         viewModelScope.launch {
+            task.reminders.forEach { reminderScheduler.cancelReminder(it.id) }
             repository.deleteTask(task)
         }
     }
 
     fun setDueDate(task: Task, dueDate: Long?) {
-        viewModelScope.launch {
-            repository.updateTask(task.copy(dueDate = dueDate))
+        val scheduledEpochDay = dueDate?.let { Task.millisToEpochDay(it) }
+        val today = LocalDate.now().toEpochDay()
+        val updatedBucket = when {
+            scheduledEpochDay == null ->
+                if (task.areaId != null || task.projectId != null) ScheduleBucket.ANYTIME else ScheduleBucket.INBOX
+            scheduledEpochDay <= today -> ScheduleBucket.TODAY
+            else -> ScheduleBucket.SCHEDULED
         }
+        updateTask(
+            task.copy(
+                scheduledDateEpochDay = scheduledEpochDay,
+                scheduleBucket = updatedBucket
+            )
+        )
+    }
+
+    fun setSchedule(
+        task: Task,
+        bucket: ScheduleBucket,
+        scheduledEpochDay: Long?,
+        scheduledTimeMinutes: Int?
+    ) {
+        updateTask(
+            task.copy(
+                scheduleBucket = bucket,
+                scheduledDateEpochDay = scheduledEpochDay,
+                scheduledTimeMinutes = scheduledTimeMinutes
+            )
+        )
     }
 
     fun setPriority(task: Task, priority: Priority) {
+        updateTask(task.copy(priority = priority))
+    }
+
+    // --- Areas & Projects & Headings ---
+
+    fun tasksForProject(projectId: Long): Flow<List<Task>> =
+        repository.getTasksByProject(projectId)
+
+    fun headingsForProject(projectId: Long): Flow<List<ProjectHeading>> =
+        repository.getHeadingsForProject(projectId)
+
+    fun tasksForArea(areaId: Long): Flow<List<Task>> =
+        repository.getDirectAreaTasks(areaId)
+
+    fun addArea(title: String, colorHex: Long? = null) {
+        if (title.isBlank()) return
         viewModelScope.launch {
-            repository.updateTask(task.copy(priority = priority))
+            repository.addArea(Area(title = title.trim(), colorHex = colorHex))
         }
     }
 
-    // --- Date helpers ---
-
-    private fun isToday(millis: Long): Boolean {
-        val now = Calendar.getInstance()
-        val date = Calendar.getInstance().apply { timeInMillis = millis }
-        return now.get(Calendar.YEAR) == date.get(Calendar.YEAR) &&
-                now.get(Calendar.DAY_OF_YEAR) == date.get(Calendar.DAY_OF_YEAR)
+    fun updateArea(area: Area) {
+        viewModelScope.launch { repository.updateArea(area) }
     }
 
-    private fun isFuture(millis: Long): Boolean {
-        val now = Calendar.getInstance()
-        val date = Calendar.getInstance().apply { timeInMillis = millis }
-        // Strip time so "tomorrow at 1am" counts, and "today" doesn't
-        val endOfToday = now.apply {
-            set(Calendar.HOUR_OF_DAY, 23)
-            set(Calendar.MINUTE, 59)
-            set(Calendar.SECOND, 59)
+    fun deleteArea(area: Area) {
+        viewModelScope.launch { repository.deleteArea(area) }
+    }
+
+    fun addProject(title: String, areaId: Long? = null, notes: String = "") {
+        if (title.isBlank()) return
+        viewModelScope.launch {
+            repository.addProject(
+                Project(
+                    title = title.trim(),
+                    areaId = areaId,
+                    notes = notes
+                )
+            )
         }
-        return date.timeInMillis > endOfToday.timeInMillis
+    }
+
+    fun updateProject(project: Project) {
+        viewModelScope.launch { repository.updateProject(project) }
+    }
+
+    fun toggleProjectComplete(project: Project) {
+        val nextStatus = if (project.status == TaskStatus.COMPLETED) TaskStatus.OPEN else TaskStatus.COMPLETED
+        updateProject(
+            project.copy(
+                status = nextStatus,
+                completedAt = if (nextStatus == TaskStatus.COMPLETED) System.currentTimeMillis() else null
+            )
+        )
+    }
+
+    fun deleteProject(project: Project) {
+        viewModelScope.launch { repository.deleteProject(project) }
+    }
+
+    fun addHeading(projectId: Long, title: String) {
+        if (title.isBlank()) return
+        viewModelScope.launch {
+            repository.addHeading(ProjectHeading(projectId = projectId, title = title.trim()))
+        }
+    }
+
+    fun deleteHeading(heading: ProjectHeading) {
+        viewModelScope.launch { repository.deleteHeading(heading) }
+    }
+
+    // --- Subtasks ---
+
+    fun addSubtask(taskId: Long, title: String, sortOrder: Int = 0) {
+        if (title.isBlank()) return
+        viewModelScope.launch {
+            repository.addSubtask(taskId = taskId, title = title.trim(), sortOrder = sortOrder)
+        }
+    }
+
+    fun toggleSubtask(subtask: Subtask) {
+        viewModelScope.launch { repository.toggleSubtask(subtask) }
+    }
+
+    fun deleteSubtask(subtask: Subtask) {
+        viewModelScope.launch { repository.deleteSubtask(subtask) }
+    }
+
+    // --- Reminders ---
+
+    fun addReminder(task: Task, triggerAtMillis: Long, offsetMinutesBefore: Int? = null) {
+        viewModelScope.launch {
+            val reminderId = repository.addReminder(
+                Reminder(
+                    taskId = task.id,
+                    triggerAtMillis = triggerAtMillis,
+                    offsetMinutesBefore = offsetMinutesBefore
+                )
+            )
+            reminderScheduler.scheduleReminder(
+                reminderId = reminderId,
+                taskTitle = task.title,
+                taskNotes = task.notes,
+                triggerAtMillis = triggerAtMillis
+            )
+        }
+    }
+
+    fun deleteReminder(reminder: Reminder) {
+        viewModelScope.launch {
+            reminderScheduler.cancelReminder(reminder.id)
+            repository.deleteReminder(reminder)
+        }
+    }
+
+    // --- Attachments ---
+
+    fun addAttachment(
+        taskId: Long,
+        type: AttachmentType,
+        uri: String,
+        displayName: String,
+        mimeType: String? = null,
+        sizeBytes: Long? = null
+    ) {
+        if (uri.isBlank()) return
+        viewModelScope.launch {
+            repository.addAttachment(
+                Attachment(
+                    taskId = taskId,
+                    type = type,
+                    uri = uri.trim(),
+                    displayName = displayName.ifBlank { uri.trim() },
+                    mimeType = mimeType,
+                    sizeBytes = sizeBytes
+                )
+            )
+        }
+    }
+
+    fun deleteAttachment(attachment: Attachment) {
+        viewModelScope.launch { repository.deleteAttachment(attachment) }
+    }
+
+    // --- Pomodoro & Simple Time Tracker ---
+
+    fun startTimer(
+        taskId: Long?,
+        mode: TimeTrackingMode,
+        phase: PomodoroPhase = if (mode == TimeTrackingMode.POMODORO) PomodoroPhase.FOCUS else PomodoroPhase.FREE_TRACK,
+        targetDurationSeconds: Int? = if (mode == TimeTrackingMode.POMODORO) phaseDefaultSeconds(phase) else null
+    ) {
+        viewModelScope.launch {
+            val current = activeTimeSession.value
+            if (current != null) {
+                repository.updateTimeSession(
+                    current.copy(
+                        status = TimeSessionStatus.CANCELED,
+                        elapsedSeconds = _timerElapsedSeconds.value,
+                        endedAtMillis = System.currentTimeMillis()
+                    )
+                )
+            }
+            repository.startTimeSession(
+                taskId = taskId,
+                mode = mode,
+                phase = phase,
+                targetDurationSeconds = targetDurationSeconds
+            )
+        }
+    }
+
+    fun pauseTimer() {
+        val current = activeTimeSession.value ?: return
+        if (current.status != TimeSessionStatus.RUNNING) return
+        viewModelScope.launch {
+            repository.updateTimeSession(
+                current.copy(
+                    status = TimeSessionStatus.PAUSED,
+                    elapsedSeconds = _timerElapsedSeconds.value
+                )
+            )
+        }
+    }
+
+    fun resumeTimer() {
+        val current = activeTimeSession.value ?: return
+        if (current.status != TimeSessionStatus.PAUSED) return
+        viewModelScope.launch {
+            repository.updateTimeSession(
+                current.copy(
+                    status = TimeSessionStatus.RUNNING,
+                    elapsedSeconds = _timerElapsedSeconds.value
+                )
+            )
+        }
+    }
+
+    fun completeTimer() {
+        val current = activeTimeSession.value ?: return
+        viewModelScope.launch {
+            repository.updateTimeSession(
+                current.copy(
+                    status = TimeSessionStatus.COMPLETED,
+                    elapsedSeconds = _timerElapsedSeconds.value,
+                    endedAtMillis = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    fun cancelTimer() {
+        val current = activeTimeSession.value ?: return
+        viewModelScope.launch {
+            repository.updateTimeSession(
+                current.copy(
+                    status = TimeSessionStatus.CANCELED,
+                    elapsedSeconds = _timerElapsedSeconds.value,
+                    endedAtMillis = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    private fun isCompletedToday(task: Task, todayEpochDay: Long): Boolean {
+        val completedAt = task.completedAt ?: return false
+        val completedDay = Instant.ofEpochMilli(completedAt).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
+        return completedDay == todayEpochDay
+    }
+
+    companion object {
+        fun phaseDefaultSeconds(phase: PomodoroPhase): Int? = when (phase) {
+            PomodoroPhase.FOCUS -> 25 * 60
+            PomodoroPhase.SHORT_BREAK -> 5 * 60
+            PomodoroPhase.LONG_BREAK -> 15 * 60
+            PomodoroPhase.FREE_TRACK -> null
+        }
     }
 }

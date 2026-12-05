@@ -1,73 +1,349 @@
 package com.suhaas.taskmaster.data.repository
 
+import com.suhaas.taskmaster.data.local.dao.AreaDao
+import com.suhaas.taskmaster.data.local.dao.AttachmentDao
+import com.suhaas.taskmaster.data.local.dao.ProjectDao
+import com.suhaas.taskmaster.data.local.dao.ReminderDao
+import com.suhaas.taskmaster.data.local.dao.SubtaskDao
 import com.suhaas.taskmaster.data.local.dao.TaskDao
+import com.suhaas.taskmaster.data.local.dao.TimeSessionDao
+import com.suhaas.taskmaster.data.local.entity.SubtaskEntity
 import com.suhaas.taskmaster.data.local.entity.TaskEntity
+import com.suhaas.taskmaster.data.mapper.toDomain
+import com.suhaas.taskmaster.data.mapper.toEntity
+import com.suhaas.taskmaster.domain.model.Area
+import com.suhaas.taskmaster.domain.model.Attachment
+import com.suhaas.taskmaster.domain.model.PomodoroPhase
 import com.suhaas.taskmaster.domain.model.Priority
+import com.suhaas.taskmaster.domain.model.Project
+import com.suhaas.taskmaster.domain.model.ProjectHeading
+import com.suhaas.taskmaster.domain.model.RecurrenceRule
+import com.suhaas.taskmaster.domain.model.Reminder
+import com.suhaas.taskmaster.domain.model.ScheduleBucket
+import com.suhaas.taskmaster.domain.model.Subtask
 import com.suhaas.taskmaster.domain.model.Task
+import com.suhaas.taskmaster.domain.model.TaskStatus
+import com.suhaas.taskmaster.domain.model.TimeSession
+import com.suhaas.taskmaster.domain.model.TimeSessionStatus
+import com.suhaas.taskmaster.domain.model.TimeTrackingMode
+import com.suhaas.taskmaster.domain.recurrence.RecurrenceCalculator
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
 class TaskRepository @Inject constructor(
-    private val dao: TaskDao
+    private val taskDao: TaskDao,
+    private val areaDao: AreaDao,
+    private val projectDao: ProjectDao,
+    private val subtaskDao: SubtaskDao,
+    private val reminderDao: ReminderDao,
+    private val attachmentDao: AttachmentDao,
+    private val timeSessionDao: TimeSessionDao
 ) {
     fun getTasks(): Flow<List<Task>> =
-        dao.getAllTasks().map { list ->
-            list.map {
-                Task(
-                    id = it.id,
-                    title = it.title,
-                    notes = it.notes,
-                    isCompleted = it.isCompleted,
-                    dueDate = it.dueDate,
-                    priority = Priority.fromLevel(it.priority),
-                    createdAt = it.createdAt
-                )
-            }.sortedWith(TASK_COMPARATOR)
+        taskDao.getAllTaskDetails().map { list ->
+            list.map { it.toDomain() }.sortedWith(TASK_COMPARATOR)
         }
+
+    fun getInboxTasks(): Flow<List<Task>> =
+        taskDao.getInboxTaskDetails().map { list ->
+            list.map { it.toDomain() }.sortedWith(TASK_COMPARATOR)
+        }
+
+    fun getTodayTasks(todayEpochDay: Long = LocalDate.now().toEpochDay()): Flow<List<Task>> =
+        taskDao.getTodayTaskDetails(todayEpochDay).map { list ->
+            list.map { it.toDomain() }.sortedWith(TASK_COMPARATOR)
+        }
+
+    fun getUpcomingTasks(todayEpochDay: Long = LocalDate.now().toEpochDay()): Flow<List<Task>> =
+        taskDao.getUpcomingTaskDetails(todayEpochDay).map { list ->
+            list.map { it.toDomain() }
+        }
+
+    fun getAnytimeTasks(): Flow<List<Task>> =
+        taskDao.getAnytimeTaskDetails().map { list ->
+            list.map { it.toDomain() }.sortedWith(TASK_COMPARATOR)
+        }
+
+    fun getSomedayTasks(): Flow<List<Task>> =
+        taskDao.getSomedayTaskDetails().map { list ->
+            list.map { it.toDomain() }.sortedWith(TASK_COMPARATOR)
+        }
+
+    fun getLogbookTasks(): Flow<List<Task>> =
+        taskDao.getLogbookTaskDetails().map { list ->
+            list.map { it.toDomain() }
+        }
+
+    fun getTasksByProject(projectId: Long): Flow<List<Task>> =
+        taskDao.getTaskDetailsByProject(projectId).map { list ->
+            list.map { it.toDomain() }.sortedWith(TASK_COMPARATOR)
+        }
+
+    fun getDirectAreaTasks(areaId: Long): Flow<List<Task>> =
+        taskDao.getDirectAreaTaskDetails(areaId).map { list ->
+            list.map { it.toDomain() }.sortedWith(TASK_COMPARATOR)
+        }
+
+    fun getTaskById(taskId: Long): Flow<Task?> =
+        taskDao.getTaskDetailsById(taskId).map { it?.toDomain() }
 
     suspend fun addTask(
         title: String,
         dueDate: Long? = null,
-        priority: Priority = Priority.NONE
-    ) {
-        dao.insertTask(
+        priority: Priority = Priority.NONE,
+        notes: String = "",
+        scheduleBucket: ScheduleBucket? = null,
+        scheduledTimeMinutes: Int? = null,
+        deadlineEpochDay: Long? = null,
+        areaId: Long? = null,
+        projectId: Long? = null,
+        headingId: Long? = null,
+        recurrenceRule: RecurrenceRule = RecurrenceRule()
+    ): Long {
+        val scheduledEpochDay = dueDate?.let { Task.millisToEpochDay(it) }
+        val resolvedBucket = scheduleBucket ?: resolveScheduleBucket(
+            scheduledEpochDay = scheduledEpochDay,
+            areaId = areaId,
+            projectId = projectId
+        )
+        val now = System.currentTimeMillis()
+        return taskDao.insertTask(
             TaskEntity(
                 title = title,
-                dueDate = dueDate,
-                priority = priority.level
+                notes = notes,
+                priority = priority.level,
+                scheduleBucket = resolvedBucket,
+                scheduledDateEpochDay = scheduledEpochDay,
+                scheduledTimeMinutes = scheduledTimeMinutes,
+                deadlineEpochDay = deadlineEpochDay,
+                areaId = areaId,
+                projectId = projectId,
+                headingId = headingId,
+                recurrenceMode = recurrenceRule.mode,
+                recurrenceFrequency = recurrenceRule.frequency,
+                recurrenceInterval = recurrenceRule.interval,
+                recurrenceDaysOfWeekBitmask = recurrenceRule.toDaysBitmask(),
+                recurrenceDayOfMonth = recurrenceRule.dayOfMonth,
+                recurrenceEndEpochDay = recurrenceRule.endDateEpochDay,
+                createdAt = now,
+                updatedAt = now
             )
         )
     }
 
-    suspend fun toggleComplete(task: Task) {
-        dao.updateTask(task.toEntity(isCompleted = !task.isCompleted))
+    suspend fun toggleComplete(task: Task, completionDate: LocalDate = LocalDate.now()) {
+        val now = System.currentTimeMillis()
+        val completing = !task.isCompleted
+        val nextStatus = if (completing) TaskStatus.COMPLETED else TaskStatus.OPEN
+        val completedAt = if (completing) now else null
+
+        taskDao.updateTask(
+            task.toEntity(
+                status = nextStatus,
+                completedAt = completedAt,
+                updatedAt = now
+            )
+        )
+
+        if (completing && task.recurrenceRule.isRecurring) {
+            scheduleNextRecurrence(task = task, completionDate = completionDate, nowMillis = now)
+        }
+    }
+
+    private suspend fun scheduleNextRecurrence(
+        task: Task,
+        completionDate: LocalDate,
+        nowMillis: Long
+    ) {
+        val currentScheduled = task.scheduledDateEpochDay?.let { LocalDate.ofEpochDay(it) }
+        val nextDate = RecurrenceCalculator.nextOccurrenceDate(
+            rule = task.recurrenceRule,
+            scheduledDate = currentScheduled,
+            completionDate = completionDate
+        ) ?: return
+
+        val nextEpochDay = nextDate.toEpochDay()
+        val todayEpochDay = completionDate.toEpochDay()
+        val nextBucket = if (nextEpochDay <= todayEpochDay) {
+            ScheduleBucket.TODAY
+        } else {
+            ScheduleBucket.SCHEDULED
+        }
+        val nextDeadlineEpochDay = if (task.deadlineEpochDay != null && task.scheduledDateEpochDay != null) {
+            val deltaDays = task.deadlineEpochDay - task.scheduledDateEpochDay
+            nextEpochDay + deltaDays
+        } else {
+            null
+        }
+
+        val nextTaskId = taskDao.insertTask(
+            task.copy(
+                id = 0,
+                status = TaskStatus.OPEN,
+                scheduleBucket = nextBucket,
+                scheduledDateEpochDay = nextEpochDay,
+                deadlineEpochDay = nextDeadlineEpochDay,
+                parentTemplateId = task.parentTemplateId ?: task.id,
+                completedAt = null,
+                createdAt = nowMillis,
+                updatedAt = nowMillis
+            ).toEntity()
+        )
+
+        val sourceSubtasks = subtaskDao.getSubtasksForTaskOnce(task.id)
+        if (sourceSubtasks.isNotEmpty()) {
+            subtaskDao.insertSubtasks(
+                sourceSubtasks.map { subtask ->
+                    SubtaskEntity(
+                        taskId = nextTaskId,
+                        title = subtask.title,
+                        isCompleted = false,
+                        sortOrder = subtask.sortOrder,
+                        completedAt = null,
+                        createdAt = nowMillis
+                    )
+                }
+            )
+        }
     }
 
     suspend fun deleteTask(task: Task) {
-        dao.deleteTask(task.toEntity())
+        taskDao.deleteTask(task.toEntity())
     }
 
     suspend fun updateTask(task: Task) {
-        dao.updateTask(task.toEntity())
+        taskDao.updateTask(task.copy(updatedAt = System.currentTimeMillis()).toEntity())
     }
 
-    private fun Task.toEntity(isCompleted: Boolean = this.isCompleted) =
-        TaskEntity(
-            id = id,
-            title = title,
-            notes = notes,
-            isCompleted = isCompleted,
-            dueDate = dueDate,
-            priority = priority.level,
-            createdAt = createdAt
+    // --- Areas & Projects ---
+
+    fun getAreas(): Flow<List<Area>> =
+        areaDao.getAllAreas().map { list -> list.map { it.toDomain() } }
+
+    suspend fun addArea(area: Area): Long = areaDao.insertArea(area.toEntity())
+
+    suspend fun updateArea(area: Area) =
+        areaDao.updateArea(area.copy(updatedAt = System.currentTimeMillis()).toEntity())
+
+    suspend fun deleteArea(area: Area) = areaDao.deleteArea(area.toEntity())
+
+    fun getProjects(): Flow<List<Project>> =
+        projectDao.getAllProjects().map { list -> list.map { it.toDomain() } }
+
+    fun getProjectsByArea(areaId: Long): Flow<List<Project>> =
+        projectDao.getProjectsByArea(areaId).map { list -> list.map { it.toDomain() } }
+
+    suspend fun addProject(project: Project): Long = projectDao.insertProject(project.toEntity())
+
+    suspend fun updateProject(project: Project) =
+        projectDao.updateProject(project.copy(updatedAt = System.currentTimeMillis()).toEntity())
+
+    suspend fun deleteProject(project: Project) = projectDao.deleteProject(project.toEntity())
+
+    fun getHeadingsForProject(projectId: Long): Flow<List<ProjectHeading>> =
+        projectDao.getHeadingsForProject(projectId).map { list -> list.map { it.toDomain() } }
+
+    suspend fun addHeading(heading: ProjectHeading): Long =
+        projectDao.insertHeading(heading.toEntity())
+
+    suspend fun deleteHeading(heading: ProjectHeading) =
+        projectDao.deleteHeading(heading.toEntity())
+
+    // --- Subtasks ---
+
+    fun getSubtasksForTask(taskId: Long): Flow<List<Subtask>> =
+        subtaskDao.getSubtasksForTask(taskId).map { list -> list.map { it.toDomain() } }
+
+    suspend fun addSubtask(taskId: Long, title: String, sortOrder: Int = 0): Long =
+        subtaskDao.insertSubtask(
+            SubtaskEntity(taskId = taskId, title = title, sortOrder = sortOrder)
         )
+
+    suspend fun toggleSubtask(subtask: Subtask) {
+        val nextCompleted = !subtask.isCompleted
+        subtaskDao.setSubtaskCompleted(
+            subtaskId = subtask.id,
+            isCompleted = nextCompleted,
+            completedAt = if (nextCompleted) System.currentTimeMillis() else null
+        )
+    }
+
+    suspend fun deleteSubtask(subtask: Subtask) = subtaskDao.deleteSubtask(subtask.toEntity())
+
+    // --- Reminders ---
+
+    fun getRemindersForTask(taskId: Long): Flow<List<Reminder>> =
+        reminderDao.getRemindersForTask(taskId).map { list -> list.map { it.toDomain() } }
+
+    suspend fun addReminder(reminder: Reminder): Long =
+        reminderDao.insertReminder(reminder.toEntity())
+
+    suspend fun deleteReminder(reminder: Reminder) = reminderDao.deleteReminder(reminder.toEntity())
+
+    // --- Attachments ---
+
+    fun getAttachmentsForTask(taskId: Long): Flow<List<Attachment>> =
+        attachmentDao.getAttachmentsForTask(taskId).map { list -> list.map { it.toDomain() } }
+
+    suspend fun addAttachment(attachment: Attachment): Long =
+        attachmentDao.insertAttachment(attachment.toEntity())
+
+    suspend fun deleteAttachment(attachment: Attachment) =
+        attachmentDao.deleteAttachment(attachment.toEntity())
+
+    // --- Time Tracking (Pomodoro & Stopwatch) ---
+
+    fun getSessionsForTask(taskId: Long): Flow<List<TimeSession>> =
+        timeSessionDao.getSessionsForTask(taskId).map { list -> list.map { it.toDomain() } }
+
+    fun getActiveTimeSession(): Flow<TimeSession?> =
+        timeSessionDao.getActiveSession().map { it?.toDomain() }
+
+    fun getTotalTrackedSecondsForTask(taskId: Long): Flow<Int> =
+        timeSessionDao.getTotalTrackedSecondsForTask(taskId)
+
+    suspend fun startTimeSession(
+        taskId: Long?,
+        mode: TimeTrackingMode,
+        phase: PomodoroPhase = if (mode == TimeTrackingMode.POMODORO) PomodoroPhase.FOCUS else PomodoroPhase.FREE_TRACK,
+        targetDurationSeconds: Int? = if (mode == TimeTrackingMode.POMODORO) 25 * 60 else null
+    ): Long = timeSessionDao.insertSession(
+        TimeSession(
+            taskId = taskId,
+            mode = mode,
+            phase = phase,
+            status = TimeSessionStatus.RUNNING,
+            targetDurationSeconds = targetDurationSeconds
+        ).toEntity()
+    )
+
+    suspend fun updateTimeSession(session: TimeSession) =
+        timeSessionDao.updateSession(session.toEntity())
+
+    private fun resolveScheduleBucket(
+        scheduledEpochDay: Long?,
+        areaId: Long?,
+        projectId: Long?
+    ): ScheduleBucket {
+        if (scheduledEpochDay != null) {
+            val today = LocalDate.now().toEpochDay()
+            return if (scheduledEpochDay <= today) ScheduleBucket.TODAY else ScheduleBucket.SCHEDULED
+        }
+        return if (areaId != null || projectId != null) {
+            ScheduleBucket.ANYTIME
+        } else {
+            ScheduleBucket.INBOX
+        }
+    }
 
     companion object {
         val TASK_COMPARATOR: Comparator<Task> = compareBy<Task> { it.isCompleted }
             .thenByDescending { it.priority.level }
+            .thenBy { it.sortOrder }
             .thenByDescending { it.createdAt }
     }
 }

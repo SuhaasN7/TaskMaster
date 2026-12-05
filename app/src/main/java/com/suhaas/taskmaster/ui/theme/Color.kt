@@ -13,3 +13,12 @@ val Things3TextSecondary = Color(0xFF8E8E93) // muted gray for dates, hints, div
 val PriorityHighColor = Color(0xFFE53935)
 val PriorityMediumColor = Color(0xFFF59E0B)
 val PriorityLowColor = Color(0xFF3D7BF5)
+
+// Things 3 semantic accents
+val Things3TodayYellow = Color(0xFFF5B700)
+val Things3EveningIndigo = Color(0xFF5E5CE6)
+val Things3AnytimeTeal = Color(0xFF14B8A6)
+val Things3SomedayAmber = Color(0xFFD97706)
+val Things3LogbookGreen = Color(0xFF22C55E)
+val Things3DeadlineRed = Color(0xFFE53935)
+val Things3PomodoroCoral = Color(0xFFEF4444)

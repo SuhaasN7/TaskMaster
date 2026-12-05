@@ -3,7 +3,13 @@ package com.suhaas.taskmaster.di
 import android.content.Context
 import androidx.room.Room
 import com.suhaas.taskmaster.data.local.TaskMasterDatabase
+import com.suhaas.taskmaster.data.local.dao.AreaDao
+import com.suhaas.taskmaster.data.local.dao.AttachmentDao
+import com.suhaas.taskmaster.data.local.dao.ProjectDao
+import com.suhaas.taskmaster.data.local.dao.ReminderDao
+import com.suhaas.taskmaster.data.local.dao.SubtaskDao
 import com.suhaas.taskmaster.data.local.dao.TaskDao
+import com.suhaas.taskmaster.data.local.dao.TimeSessionDao
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -25,13 +31,35 @@ object DatabaseModule {
             TaskMasterDatabase::class.java,
             "taskmaster_db"
         )
-            .addMigrations(TaskMasterDatabase.MIGRATION_1_2)
+            .fallbackToDestructiveMigration()
             .build()
     }
 
     @Provides
     @Singleton
-    fun provideTaskDao(database: TaskMasterDatabase): TaskDao {
-        return database.taskDao()
-    }
+    fun provideAreaDao(database: TaskMasterDatabase): AreaDao = database.areaDao()
+
+    @Provides
+    @Singleton
+    fun provideProjectDao(database: TaskMasterDatabase): ProjectDao = database.projectDao()
+
+    @Provides
+    @Singleton
+    fun provideTaskDao(database: TaskMasterDatabase): TaskDao = database.taskDao()
+
+    @Provides
+    @Singleton
+    fun provideSubtaskDao(database: TaskMasterDatabase): SubtaskDao = database.subtaskDao()
+
+    @Provides
+    @Singleton
+    fun provideReminderDao(database: TaskMasterDatabase): ReminderDao = database.reminderDao()
+
+    @Provides
+    @Singleton
+    fun provideAttachmentDao(database: TaskMasterDatabase): AttachmentDao = database.attachmentDao()
+
+    @Provides
+    @Singleton
+    fun provideTimeSessionDao(database: TaskMasterDatabase): TimeSessionDao = database.timeSessionDao()
 }
