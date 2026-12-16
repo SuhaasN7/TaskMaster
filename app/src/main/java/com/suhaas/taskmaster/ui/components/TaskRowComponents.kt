@@ -53,7 +53,6 @@ import com.suhaas.taskmaster.domain.model.ScheduleBucket
 import com.suhaas.taskmaster.domain.model.Task
 import com.suhaas.taskmaster.domain.model.TaskStatus
 import com.suhaas.taskmaster.ui.screens.formatCompactDuration
-import com.suhaas.taskmaster.ui.screens.formatDueDate
 import com.suhaas.taskmaster.ui.screens.formatEpochDay
 import com.suhaas.taskmaster.ui.screens.formatTimeMinutes
 import com.suhaas.taskmaster.ui.theme.PriorityHighColor
@@ -514,7 +513,7 @@ fun AddTaskDialog(
     onAddTask: (
         title: String,
         notes: String,
-        dueDateMillis: Long?,
+        scheduledEpochDay: Long?,
         priority: Priority,
         bucket: ScheduleBucket,
         areaId: Long?,
@@ -523,7 +522,7 @@ fun AddTaskDialog(
 ) {
     var newTaskText by remember { mutableStateOf("") }
     var newTaskNotes by remember { mutableStateOf("") }
-    var newTaskDate by remember { mutableStateOf<Long?>(null) }
+    var newTaskEpochDay by remember { mutableStateOf<Long?>(null) }
     var newTaskPriority by remember { mutableStateOf(initialPriority) }
     var newTaskBucket by remember { mutableStateOf(initialBucket) }
     var selectedAreaId by remember { mutableStateOf(initialAreaId) }
@@ -596,19 +595,19 @@ fun AddTaskDialog(
                         ScheduleBucket.SOMEDAY
                     ).forEach { bucket ->
                         FilterChip(
-                            selected = newTaskDate == null && newTaskBucket == bucket,
+                            selected = newTaskEpochDay == null && newTaskBucket == bucket,
                             onClick = {
                                 newTaskBucket = bucket
-                                newTaskDate = null
+                                newTaskEpochDay = null
                             },
                             label = { Text(bucket.displayLabel()) }
                         )
                     }
                     FilterChip(
-                        selected = newTaskDate != null,
+                        selected = newTaskEpochDay != null,
                         onClick = { showDatePickerInDialog = true },
                         label = {
-                            Text(if (newTaskDate != null) formatDueDate(newTaskDate!!) else "Pick date")
+                            Text(if (newTaskEpochDay != null) formatEpochDay(newTaskEpochDay!!) else "Pick date")
                         },
                         leadingIcon = {
                             Icon(
@@ -722,7 +721,7 @@ fun AddTaskDialog(
                     onAddTask(
                         newTaskText,
                         newTaskNotes,
-                        newTaskDate,
+                        newTaskEpochDay,
                         newTaskPriority,
                         newTaskBucket,
                         selectedAreaId,
@@ -754,13 +753,12 @@ fun AddTaskDialog(
 
     if (showDatePickerInDialog) {
         TaskDatePickerDialog(
-            initialSelectedDateMillis = newTaskDate,
+            initialSelectedEpochDay = newTaskEpochDay,
             onDismiss = { showDatePickerInDialog = false },
-            onConfirm = { selectedMillis ->
-                newTaskDate = selectedMillis
-                if (selectedMillis != null) {
+            onConfirm = { pickedDay ->
+                newTaskEpochDay = pickedDay
+                if (pickedDay != null) {
                     val today = LocalDate.now().toEpochDay()
-                    val pickedDay = Task.millisToEpochDay(selectedMillis)
                     newTaskBucket = if (pickedDay <= today) ScheduleBucket.TODAY else ScheduleBucket.SCHEDULED
                 }
                 showDatePickerInDialog = false
@@ -772,12 +770,12 @@ fun AddTaskDialog(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TaskDatePickerDialog(
-    initialSelectedDateMillis: Long?,
+    initialSelectedEpochDay: Long?,
     onDismiss: () -> Unit,
     onConfirm: (Long?) -> Unit
 ) {
     val datePickerState = rememberDatePickerState(
-        initialSelectedDateMillis = initialSelectedDateMillis
+        initialSelectedDateMillis = initialSelectedEpochDay?.let { Task.epochDayToUtcMillis(it) }
     )
     val okInteraction = remember { MutableInteractionSource() }
     val cancelInteraction = remember { MutableInteractionSource() }
@@ -786,7 +784,9 @@ fun TaskDatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
             TextButton(
-                onClick = { onConfirm(datePickerState.selectedDateMillis) },
+                onClick = {
+                    onConfirm(datePickerState.selectedDateMillis?.let { Task.utcMillisToEpochDay(it) })
+                },
                 interactionSource = okInteraction,
                 modifier = Modifier.pressScale(okInteraction)
             ) {

@@ -19,7 +19,6 @@ import com.suhaas.taskmaster.ui.components.SwipeableTaskRow
 import com.suhaas.taskmaster.ui.theme.PriorityHighColor
 import com.suhaas.taskmaster.ui.theme.TaskMasterMotion
 import java.time.LocalDate
-import java.time.ZoneId
 
 @Composable
 fun UpcomingScreen(
@@ -48,15 +47,14 @@ fun UpcomingScreen(
         onSetPriority = viewModel::setPriority,
         onStartTaskFocus = onStartTaskFocus,
         onOpenFocusTimer = onOpenFocusTimer,
-        onAddTask = { title, notes, dueDate, priority, bucket, areaId, projectId ->
-            val tomorrowMillis = LocalDate.now().plusDays(1)
-                .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        onAddTask = { title, notes, scheduledEpochDay, priority, bucket, areaId, projectId ->
+            val tomorrowEpochDay = LocalDate.now().plusDays(1).toEpochDay()
             viewModel.addTask(
                 title = title,
                 notes = notes,
-                dueDate = dueDate ?: tomorrowMillis,
+                scheduledDateEpochDay = scheduledEpochDay ?: tomorrowEpochDay,
                 priority = priority,
-                scheduleBucket = if (dueDate == null) ScheduleBucket.SCHEDULED else bucket,
+                scheduleBucket = if (scheduledEpochDay == null) ScheduleBucket.SCHEDULED else bucket,
                 areaId = areaId,
                 projectId = projectId
             )

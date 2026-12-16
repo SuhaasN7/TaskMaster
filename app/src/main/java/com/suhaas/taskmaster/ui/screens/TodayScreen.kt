@@ -59,16 +59,16 @@ fun TodayScreen(
         onSetPriority = viewModel::setPriority,
         onStartTaskFocus = onStartTaskFocus,
         onOpenFocusTimer = onOpenFocusTimer,
-        onAddTask = { title, notes, dueDate, priority, bucket, areaId, projectId ->
-            val resolvedDate = dueDate ?: if (bucket == ScheduleBucket.TODAY || bucket == ScheduleBucket.EVENING) {
-                LocalDate.now().toEpochDay().let { epochDay ->
-                    LocalDate.ofEpochDay(epochDay).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-                }
-            } else null
+        onAddTask = { title, notes, scheduledEpochDay, priority, bucket, areaId, projectId ->
+            val resolvedEpochDay = scheduledEpochDay ?: if (bucket == ScheduleBucket.TODAY || bucket == ScheduleBucket.EVENING) {
+                LocalDate.now().toEpochDay()
+            } else {
+                null
+            }
             viewModel.addTask(
                 title = title,
                 notes = notes,
-                dueDate = resolvedDate,
+                scheduledDateEpochDay = resolvedEpochDay,
                 priority = priority,
                 scheduleBucket = bucket,
                 areaId = areaId,

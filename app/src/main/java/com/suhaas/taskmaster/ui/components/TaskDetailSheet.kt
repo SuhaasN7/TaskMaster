@@ -77,6 +77,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -87,13 +88,13 @@ fun TaskDetailSheet(
     headingsForSelectedProject: List<ProjectHeading>,
     onDismiss: () -> Unit,
     onUpdateTask: (Task) -> Unit,
-    onToggleComplete: () -> Unit,
-    onCancelTask: () -> Unit,
+    onToggleComplete: (Task) -> Unit,
+    onCancelTask: (Task) -> Unit,
     onDeleteTask: () -> Unit,
     onAddSubtask: (String) -> Unit,
     onToggleSubtask: (Subtask) -> Unit,
     onDeleteSubtask: (Subtask) -> Unit,
-    onAddReminder: (Long, Int?) -> Unit,
+    onAddReminder: (Task, Long, Int?) -> Unit,
     onDeleteReminder: (com.suhaas.taskmaster.domain.model.Reminder) -> Unit,
     onAddAttachment: (AttachmentType, String, String, String?, Long?) -> Unit,
     onDeleteAttachment: (Attachment) -> Unit,
@@ -105,6 +106,49 @@ fun TaskDetailSheet(
     var titleText by remember(task.id) { mutableStateOf(task.title) }
     var notesText by remember(task.id) { mutableStateOf(task.notes) }
     var newSubtaskTitle by remember(task.id) { mutableStateOf("") }
+
+    val latestTask by rememberUpdatedState(task)
+    val latestTitle by rememberUpdatedState(titleText)
+    val latestNotes by rememberUpdatedState(notesText)
+    val latestOnUpdateTask by rememberUpdatedState(onUpdateTask)
+    var lastFlushedTitle by remember(task.id) { mutableStateOf(task.title) }
+    var lastFlushedNotes by remember(task.id) { mutableStateOf(task.notes) }
+    var isDeleted by remember(task.id) { mutableStateOf(false) }
+
+    fun withDraftText(base: Task = latestTask): Task {
+        val resolvedTitle = latestTitle.trim().ifBlank { base.title }
+        return base.copy(title = resolvedTitle, notes = latestNotes)
+    }
+
+    fun flushDraftIfNeeded() {
+        if (isDeleted) return
+        val next = withDraftText(latestTask)
+        if (next.title != lastFlushedTitle || next.notes != lastFlushedNotes) {
+            lastFlushedTitle = next.title
+            lastFlushedNotes = next.notes
+            latestOnUpdateTask(next)
+        }
+    }
+
+    val commitTaskUpdate: (Task) -> Unit = { updated ->
+        val merged = withDraftText(updated)
+        lastFlushedTitle = merged.title
+        lastFlushedNotes = merged.notes
+        latestOnUpdateTask(merged)
+    }
+
+    LaunchedEffect(task.id, titleText, notesText) {
+        val resolvedTitle = titleText.trim().ifBlank { latestTask.title }
+        if (resolvedTitle == lastFlushedTitle && notesText == lastFlushedNotes) return@LaunchedEffect
+        delay(400L)
+        flushDraftIfNeeded()
+    }
+
+    DisposableEffect(task.id) {
+        onDispose {
+            flushDraftIfNeeded()
+        }
+    }
 
     var showPriorityMenu by remember { mutableStateOf(false) }
     var showScheduleDatePicker by remember { mutableStateOf(false) }
@@ -135,9 +179,7 @@ fun TaskDetailSheet(
 
     ModalBottomSheet(
         onDismissRequest = {
-            if (titleText.isNotBlank() && (titleText != task.title || notesText != task.notes)) {
-                onUpdateTask(task.copy(title = titleText.trim(), notes = notesText))
-            }
+            flushDraftIfNeeded()
             onDismiss()
         },
         sheetState = sheetState
@@ -154,18 +196,18 @@ fun TaskDetailSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularCheckbox(
                     checked = task.isCompleted,
-                    onCheckedChange = onToggleComplete,
+                    onCheckedChange = {
+                        val merged = withDraftText()
+                        lastFlushedTitle = merged.title
+                        lastFlushedNotes = merged.notes
+                        onToggleComplete(merged)
+                    },
                     uncheckedBorderColor = task.priority.displayColor()
                 )
                 Spacer(Modifier.width(12.dp))
                 OutlinedTextField(
                     value = titleText,
-                    onValueChange = {
-                        titleText = it
-                        if (it.isNotBlank()) {
-                            onUpdateTask(task.copy(title = it.trim(), notes = notesText))
-                        }
-                    },
+                    onValueChange = { titleText = it },
                     placeholder = { Text("Task title") },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
@@ -182,7 +224,7 @@ fun TaskDetailSheet(
                         expanded = showPriorityMenu,
                         selectedPriority = task.priority,
                         onSelectPriority = { p ->
-                            onUpdateTask(task.copy(priority = p))
+                            commitTaskUpdate(task.copy(priority = p))
                             showPriorityMenu = false
                         },
                         onDismiss = { showPriorityMenu = false }
@@ -193,10 +235,7 @@ fun TaskDetailSheet(
             // Notes
             OutlinedTextField(
                 value = notesText,
-                onValueChange = {
-                    notesText = it
-                    onUpdateTask(task.copy(title = titleText.ifBlank { task.title }, notes = it))
-                },
+                onValueChange = { notesText = it },
                 label = { Text("Notes") },
                 placeholder = { Text("Add detailed notes, ideas, or checklists...") },
                 minLines = 3,
@@ -292,7 +331,7 @@ fun TaskDetailSheet(
                                     ScheduleBucket.TODAY, ScheduleBucket.EVENING -> todayDay
                                     else -> null
                                 }
-                                onUpdateTask(
+                                commitTaskUpdate(
                                     task.copy(
                                         scheduleBucket = bucket,
                                         scheduledDateEpochDay = targetDay
@@ -331,7 +370,7 @@ fun TaskDetailSheet(
                     )
                     if (task.scheduledTimeMinutes != null) {
                         AssistChip(
-                            onClick = { onUpdateTask(task.copy(scheduledTimeMinutes = null)) },
+                            onClick = { commitTaskUpdate(task.copy(scheduledTimeMinutes = null)) },
                             label = { Text("Clear time") }
                         )
                     }
@@ -349,7 +388,7 @@ fun TaskDetailSheet(
                     )
                     if (task.deadlineEpochDay != null) {
                         AssistChip(
-                            onClick = { onUpdateTask(task.copy(deadlineEpochDay = null)) },
+                            onClick = { commitTaskUpdate(task.copy(deadlineEpochDay = null)) },
                             label = { Text("Clear deadline") }
                         )
                     }
@@ -384,7 +423,7 @@ fun TaskDetailSheet(
                         DropdownMenuItem(
                             text = { Text("Unassigned (Inbox)") },
                             onClick = {
-                                onUpdateTask(task.copy(areaId = null, projectId = null, headingId = null))
+                                commitTaskUpdate(task.copy(areaId = null, projectId = null, headingId = null))
                                 showAreaProjectMenu = false
                             }
                         )
@@ -394,7 +433,7 @@ fun TaskDetailSheet(
                                 DropdownMenuItem(
                                     text = { Text("Area: ${area.title}") },
                                     onClick = {
-                                        onUpdateTask(
+                                        commitTaskUpdate(
                                             task.copy(
                                                 areaId = area.id,
                                                 projectId = null,
@@ -413,7 +452,7 @@ fun TaskDetailSheet(
                                 DropdownMenuItem(
                                     text = { Text("Project: ${project.title}") },
                                     onClick = {
-                                        onUpdateTask(
+                                        commitTaskUpdate(
                                             task.copy(
                                                 areaId = project.areaId,
                                                 projectId = project.id,
@@ -445,7 +484,7 @@ fun TaskDetailSheet(
                             DropdownMenuItem(
                                 text = { Text("No Heading") },
                                 onClick = {
-                                    onUpdateTask(task.copy(headingId = null))
+                                    commitTaskUpdate(task.copy(headingId = null))
                                     showHeadingMenu = false
                                 }
                             )
@@ -453,7 +492,7 @@ fun TaskDetailSheet(
                                 DropdownMenuItem(
                                     text = { Text(heading.title) },
                                     onClick = {
-                                        onUpdateTask(task.copy(headingId = heading.id))
+                                        commitTaskUpdate(task.copy(headingId = heading.id))
                                         showHeadingMenu = false
                                     }
                                 )
@@ -484,7 +523,7 @@ fun TaskDetailSheet(
                                         interval = rule.interval.coerceAtLeast(1)
                                     )
                                 }
-                                onUpdateTask(task.copy(recurrenceRule = nextRule))
+                                commitTaskUpdate(task.copy(recurrenceRule = nextRule))
                             },
                             label = { Text(label) },
                             leadingIcon = if (mode != RecurrenceMode.NONE) {
@@ -510,7 +549,7 @@ fun TaskDetailSheet(
                                 FilterChip(
                                     selected = rule.frequency == freq,
                                     onClick = {
-                                        onUpdateTask(task.copy(recurrenceRule = rule.copy(frequency = freq)))
+                                        commitTaskUpdate(task.copy(recurrenceRule = rule.copy(frequency = freq)))
                                     },
                                     label = { Text(freq.name.lowercase().replaceFirstChar { it.uppercase() }) }
                                 )
@@ -525,7 +564,7 @@ fun TaskDetailSheet(
                             OutlinedButton(
                                 onClick = {
                                     val next = (rule.interval - 1).coerceAtLeast(1)
-                                    onUpdateTask(task.copy(recurrenceRule = rule.copy(interval = next)))
+                                    commitTaskUpdate(task.copy(recurrenceRule = rule.copy(interval = next)))
                                 },
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                             ) { Text("-") }
@@ -533,7 +572,7 @@ fun TaskDetailSheet(
                             OutlinedButton(
                                 onClick = {
                                     val next = (rule.interval + 1).coerceAtMost(365)
-                                    onUpdateTask(task.copy(recurrenceRule = rule.copy(interval = next)))
+                                    commitTaskUpdate(task.copy(recurrenceRule = rule.copy(interval = next)))
                                 },
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                             ) { Text("+") }
@@ -551,7 +590,7 @@ fun TaskDetailSheet(
                                             } else {
                                                 rule.daysOfWeek + day
                                             }
-                                            onUpdateTask(
+                                            commitTaskUpdate(
                                                 task.copy(recurrenceRule = rule.copy(daysOfWeek = updatedDays))
                                             )
                                         },
@@ -576,7 +615,7 @@ fun TaskDetailSheet(
                             if (rule.endDateEpochDay != null) {
                                 AssistChip(
                                     onClick = {
-                                        onUpdateTask(task.copy(recurrenceRule = rule.copy(endDateEpochDay = null)))
+                                        commitTaskUpdate(task.copy(recurrenceRule = rule.copy(endDateEpochDay = null)))
                                     },
                                     label = { Text("Clear end") }
                                 )
@@ -591,23 +630,26 @@ fun TaskDetailSheet(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AssistChip(
                         onClick = {
-                            onAddReminder(System.currentTimeMillis() + 15 * 60_000L, 15)
+                            flushDraftIfNeeded()
+                            onAddReminder(withDraftText(), System.currentTimeMillis() + 15 * 60_000L, 15)
                         },
                         label = { Text("In 15m") }
                     )
                     AssistChip(
                         onClick = {
-                            onAddReminder(System.currentTimeMillis() + 60 * 60_000L, 60)
+                            flushDraftIfNeeded()
+                            onAddReminder(withDraftText(), System.currentTimeMillis() + 60 * 60_000L, 60)
                         },
                         label = { Text("In 1h") }
                     )
                     AssistChip(
                         onClick = {
+                            flushDraftIfNeeded()
                             val tomorrow9Am = LocalDateTime.of(
                                 LocalDate.now().plusDays(1),
                                 LocalTime.of(9, 0)
                             ).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                            onAddReminder(tomorrow9Am, null)
+                            onAddReminder(withDraftText(), tomorrow9Am, null)
                         },
                         label = { Text("Tomorrow 9 AM") }
                     )
@@ -726,7 +768,10 @@ fun TaskDetailSheet(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = { onStartTimer(TimeTrackingMode.POMODORO, PomodoroPhase.FOCUS, 25 * 60) },
+                        onClick = {
+                            flushDraftIfNeeded()
+                            onStartTimer(TimeTrackingMode.POMODORO, PomodoroPhase.FOCUS, 25 * 60)
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = Things3PomodoroCoral)
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -734,7 +779,10 @@ fun TaskDetailSheet(
                         Text("Pomodoro 25m")
                     }
                     OutlinedButton(
-                        onClick = { onStartTimer(TimeTrackingMode.STOPWATCH, PomodoroPhase.FREE_TRACK, null) }
+                        onClick = {
+                            flushDraftIfNeeded()
+                            onStartTimer(TimeTrackingMode.STOPWATCH, PomodoroPhase.FREE_TRACK, null)
+                        }
                     ) {
                         Icon(Icons.Default.Timer, contentDescription = null, modifier = Modifier.size(16.dp), tint = Things3Blue)
                         Spacer(Modifier.width(4.dp))
@@ -748,13 +796,21 @@ fun TaskDetailSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                TextButton(onClick = onCancelTask) {
+                TextButton(
+                    onClick = {
+                        val merged = withDraftText()
+                        lastFlushedTitle = merged.title
+                        lastFlushedNotes = merged.notes
+                        onCancelTask(merged)
+                    }
+                ) {
                     Icon(Icons.Default.Block, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(if (task.status == TaskStatus.CANCELED) "Reopen" else "Cancel To-Do")
                 }
                 TextButton(
                     onClick = {
+                        isDeleted = true
                         onDeleteTask()
                         onDismiss()
                     },
@@ -769,14 +825,10 @@ fun TaskDetailSheet(
     }
 
     if (showScheduleDatePicker) {
-        val initialMillis = task.scheduledDateEpochDay?.let {
-            LocalDate.ofEpochDay(it).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        }
         TaskDatePickerDialog(
-            initialSelectedDateMillis = initialMillis,
+            initialSelectedEpochDay = task.scheduledDateEpochDay,
             onDismiss = { showScheduleDatePicker = false },
-            onConfirm = { millis ->
-                val pickedEpochDay = millis?.let { Task.millisToEpochDay(it) }
+            onConfirm = { pickedEpochDay ->
                 val today = LocalDate.now().toEpochDay()
                 val nextBucket = when {
                     pickedEpochDay == null ->
@@ -784,38 +836,32 @@ fun TaskDetailSheet(
                     pickedEpochDay <= today -> ScheduleBucket.TODAY
                     else -> ScheduleBucket.SCHEDULED
                 }
-                onUpdateTask(task.copy(scheduledDateEpochDay = pickedEpochDay, scheduleBucket = nextBucket))
+                commitTaskUpdate(task.copy(scheduledDateEpochDay = pickedEpochDay, scheduleBucket = nextBucket))
                 showScheduleDatePicker = false
             }
         )
     }
 
     if (showDeadlinePicker) {
-        val initialMillis = task.deadlineEpochDay?.let {
-            LocalDate.ofEpochDay(it).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        }
         TaskDatePickerDialog(
-            initialSelectedDateMillis = initialMillis,
+            initialSelectedEpochDay = task.deadlineEpochDay,
             onDismiss = { showDeadlinePicker = false },
-            onConfirm = { millis ->
-                onUpdateTask(task.copy(deadlineEpochDay = millis?.let { Task.millisToEpochDay(it) }))
+            onConfirm = { pickedEpochDay ->
+                commitTaskUpdate(task.copy(deadlineEpochDay = pickedEpochDay))
                 showDeadlinePicker = false
             }
         )
     }
 
     if (showRecurrenceEndPicker) {
-        val initialMillis = task.recurrenceRule.endDateEpochDay?.let {
-            LocalDate.ofEpochDay(it).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        }
         TaskDatePickerDialog(
-            initialSelectedDateMillis = initialMillis,
+            initialSelectedEpochDay = task.recurrenceRule.endDateEpochDay,
             onDismiss = { showRecurrenceEndPicker = false },
-            onConfirm = { millis ->
-                onUpdateTask(
+            onConfirm = { pickedEpochDay ->
+                commitTaskUpdate(
                     task.copy(
                         recurrenceRule = task.recurrenceRule.copy(
-                            endDateEpochDay = millis?.let { Task.millisToEpochDay(it) }
+                            endDateEpochDay = pickedEpochDay
                         )
                     )
                 )
@@ -831,7 +877,7 @@ fun TaskDetailSheet(
             initialMinute = initialMinutes % 60,
             onDismiss = { showTimePicker = false },
             onConfirm = { hour, minute ->
-                onUpdateTask(task.copy(scheduledTimeMinutes = hour * 60 + minute))
+                commitTaskUpdate(task.copy(scheduledTimeMinutes = hour * 60 + minute))
                 showTimePicker = false
             }
         )
@@ -850,7 +896,8 @@ fun TaskDetailSheet(
                     candidate = candidate.plusDays(1)
                 }
                 val triggerMillis = candidate.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                onAddReminder(triggerMillis, null)
+                flushDraftIfNeeded()
+                onAddReminder(withDraftText(), triggerMillis, null)
                 showCustomReminderTimePicker = false
             }
         )

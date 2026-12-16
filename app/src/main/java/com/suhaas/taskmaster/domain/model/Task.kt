@@ -3,6 +3,7 @@ package com.suhaas.taskmaster.domain.model
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 
 data class Task(
     val id: Long = 0,
@@ -54,5 +55,17 @@ data class Task(
     companion object {
         fun millisToEpochDay(millis: Long, zoneId: ZoneId = ZoneId.systemDefault()): Long =
             Instant.ofEpochMilli(millis).atZone(zoneId).toLocalDate().toEpochDay()
+
+        /**
+         * Converts a calendar [epochDay] to UTC midnight milliseconds as expected by Material 3 DatePicker.
+         */
+        fun epochDayToUtcMillis(epochDay: Long): Long =
+            LocalDate.ofEpochDay(epochDay).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+        /**
+         * Converts UTC midnight milliseconds emitted by Material 3 DatePicker back to a calendar epoch day.
+         */
+        fun utcMillisToEpochDay(utcMillis: Long): Long =
+            Instant.ofEpochMilli(utcMillis).atZone(ZoneOffset.UTC).toLocalDate().toEpochDay()
     }
 }

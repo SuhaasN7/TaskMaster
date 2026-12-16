@@ -8,6 +8,7 @@ import com.suhaas.taskmaster.domain.model.RecurrenceFrequency
 import com.suhaas.taskmaster.domain.model.RecurrenceMode
 import com.suhaas.taskmaster.domain.model.RecurrenceRule
 import com.suhaas.taskmaster.domain.model.ScheduleBucket
+import com.suhaas.taskmaster.domain.model.Task
 import com.suhaas.taskmaster.domain.model.TaskStatus
 import com.suhaas.taskmaster.domain.model.TimeSessionStatus
 import com.suhaas.taskmaster.domain.model.TimeTrackingMode
@@ -22,6 +23,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.util.TimeZone
 
 class RecurrenceAndDatabaseTest {
 
@@ -168,5 +170,25 @@ class RecurrenceAndDatabaseTest {
         assertEquals(PomodoroPhase.SHORT_BREAK, converters.toPomodoroPhase(converters.fromPomodoroPhase(PomodoroPhase.SHORT_BREAK)))
         assertEquals(TimeSessionStatus.PAUSED, converters.toTimeSessionStatus(converters.fromTimeSessionStatus(TimeSessionStatus.PAUSED)))
         assertTrue(converters.toRecurrenceFrequency(null) == null)
+    }
+
+    @Test
+    fun datePickerUtcHelpers_roundTripAcrossNegativeAndPositiveTimezones() {
+        val originalZone = TimeZone.getDefault()
+        val targetDate = LocalDate.of(2026, 12, 17)
+        val epochDay = targetDate.toEpochDay()
+        try {
+            listOf("UTC", "Asia/Kolkata", "America/Los_Angeles", "Pacific/Kiritimati").forEach { zoneId ->
+                TimeZone.setDefault(TimeZone.getTimeZone(zoneId))
+                val utcMillis = Task.epochDayToUtcMillis(epochDay)
+                assertEquals(
+                    "Round-trip failed in timezone $zoneId",
+                    epochDay,
+                    Task.utcMillisToEpochDay(utcMillis)
+                )
+            }
+        } finally {
+            TimeZone.setDefault(originalZone)
+        }
     }
 }

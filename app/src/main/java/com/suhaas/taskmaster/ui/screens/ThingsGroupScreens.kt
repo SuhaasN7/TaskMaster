@@ -37,6 +37,7 @@ import com.suhaas.taskmaster.ui.theme.Things3AnytimeTeal
 import com.suhaas.taskmaster.ui.theme.Things3Blue
 import com.suhaas.taskmaster.ui.theme.Things3LogbookGreen
 import com.suhaas.taskmaster.ui.theme.Things3SomedayAmber
+import kotlinx.coroutines.delay
 
 @Composable
 fun AnytimeScreen(
@@ -65,13 +66,13 @@ fun AnytimeScreen(
         onSetPriority = viewModel::setPriority,
         onStartTaskFocus = onStartTaskFocus,
         onOpenFocusTimer = onOpenFocusTimer,
-        onAddTask = { title, notes, dueDate, priority, bucket, areaId, projectId ->
+        onAddTask = { title, notes, scheduledEpochDay, priority, bucket, areaId, projectId ->
             viewModel.addTask(
                 title = title,
                 notes = notes,
-                dueDate = dueDate,
+                scheduledDateEpochDay = scheduledEpochDay,
                 priority = priority,
-                scheduleBucket = if (dueDate == null) bucket else ScheduleBucket.SCHEDULED,
+                scheduleBucket = bucket,
                 areaId = areaId,
                 projectId = projectId
             )
@@ -106,11 +107,11 @@ fun SomedayScreen(
         onSetPriority = viewModel::setPriority,
         onStartTaskFocus = onStartTaskFocus,
         onOpenFocusTimer = onOpenFocusTimer,
-        onAddTask = { title, notes, dueDate, priority, bucket, areaId, projectId ->
+        onAddTask = { title, notes, scheduledEpochDay, priority, bucket, areaId, projectId ->
             viewModel.addTask(
                 title = title,
                 notes = notes,
-                dueDate = dueDate,
+                scheduledDateEpochDay = scheduledEpochDay,
                 priority = priority,
                 scheduleBucket = bucket,
                 areaId = areaId,
@@ -237,11 +238,11 @@ fun AreaScreen(
                 }
             }
         },
-        onAddTask = { title, notes, dueDate, priority, bucket, targetAreaId, targetProjectId ->
+        onAddTask = { title, notes, scheduledEpochDay, priority, bucket, targetAreaId, targetProjectId ->
             viewModel.addTask(
                 title = title,
                 notes = notes,
-                dueDate = dueDate,
+                scheduledDateEpochDay = scheduledEpochDay,
                 priority = priority,
                 scheduleBucket = if (bucket == ScheduleBucket.INBOX) ScheduleBucket.ANYTIME else bucket,
                 areaId = targetAreaId ?: areaId,
@@ -282,10 +283,38 @@ fun ProjectScreen(
     val projectTasks = remember(allTasks, projectId) {
         allTasks.filter { it.projectId == projectId }
     }
-    var projectNotes by remember(project?.id, project?.notes) {
+    val latestProject by rememberUpdatedState(project)
+    var projectNotes by remember(project?.id) {
         mutableStateOf(project?.notes.orEmpty())
     }
+    val latestProjectNotes by rememberUpdatedState(projectNotes)
+    var lastFlushedNotes by remember(project?.id) {
+        mutableStateOf(project?.notes.orEmpty())
+    }
+    var isDeletingProject by remember(project?.id) { mutableStateOf(false) }
     var showCreateHeadingDialog by remember { mutableStateOf(false) }
+
+    fun flushProjectNotesIfNeeded() {
+        if (isDeletingProject) return
+        val current = latestProject ?: return
+        val draft = latestProjectNotes
+        if (draft != lastFlushedNotes) {
+            lastFlushedNotes = draft
+            viewModel.updateProject(current.copy(notes = draft))
+        }
+    }
+
+    LaunchedEffect(project?.id, projectNotes) {
+        if (latestProject == null || projectNotes == lastFlushedNotes) return@LaunchedEffect
+        delay(400L)
+        flushProjectNotesIfNeeded()
+    }
+
+    DisposableEffect(project?.id) {
+        onDispose {
+            flushProjectNotesIfNeeded()
+        }
+    }
 
     val totalCount = projectTasks.size
     val completedCount = projectTasks.count { it.isCompleted }
@@ -311,7 +340,12 @@ fun ProjectScreen(
         onOpenFocusTimer = onOpenFocusTimer,
         extraTopBarActions = {
             if (project != null) {
-                AnimatedIconButton(onClick = { viewModel.toggleProjectComplete(project) }) {
+                AnimatedIconButton(
+                    onClick = {
+                        lastFlushedNotes = projectNotes
+                        viewModel.toggleProjectComplete(project.copy(notes = projectNotes))
+                    }
+                ) {
                     Icon(
                         imageVector = Icons.Default.CheckCircle,
                         contentDescription = "Complete project",
@@ -320,6 +354,7 @@ fun ProjectScreen(
                 }
                 AnimatedIconButton(
                     onClick = {
+                        isDeletingProject = true
                         viewModel.deleteProject(project)
                         onNavigateInbox()
                     }
@@ -354,10 +389,7 @@ fun ProjectScreen(
                     }
                     OutlinedTextField(
                         value = projectNotes,
-                        onValueChange = {
-                            projectNotes = it
-                            viewModel.updateProject(project.copy(notes = it))
-                        },
+                        onValueChange = { projectNotes = it },
                         placeholder = { Text("Project notes...") },
                         maxLines = 4,
                         modifier = Modifier.fillMaxWidth()
@@ -442,11 +474,11 @@ fun ProjectScreen(
                 }
             }
         },
-        onAddTask = { title, notes, dueDate, priority, bucket, targetAreaId, targetProjectId ->
+        onAddTask = { title, notes, scheduledEpochDay, priority, bucket, targetAreaId, targetProjectId ->
             viewModel.addTask(
                 title = title,
                 notes = notes,
-                dueDate = dueDate,
+                scheduledDateEpochDay = scheduledEpochDay,
                 priority = priority,
                 scheduleBucket = if (bucket == ScheduleBucket.INBOX) ScheduleBucket.ANYTIME else bucket,
                 areaId = targetAreaId ?: project?.areaId,

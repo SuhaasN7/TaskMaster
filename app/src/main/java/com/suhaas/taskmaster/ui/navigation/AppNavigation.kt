@@ -388,13 +388,13 @@ fun AppNavigation(
             headingsForSelectedProject = headingsForSelectedTask,
             onDismiss = { selectedTaskId = null },
             onUpdateTask = viewModel::updateTask,
-            onToggleComplete = { viewModel.toggleComplete(selectedTask) },
-            onCancelTask = { viewModel.cancelTask(selectedTask) },
+            onToggleComplete = viewModel::toggleComplete,
+            onCancelTask = viewModel::cancelTask,
             onDeleteTask = { viewModel.deleteTask(selectedTask) },
             onAddSubtask = { title -> viewModel.addSubtask(selectedTask.id, title) },
             onToggleSubtask = viewModel::toggleSubtask,
             onDeleteSubtask = viewModel::deleteSubtask,
-            onAddReminder = { millis, offset -> viewModel.addReminder(selectedTask, millis, offset) },
+            onAddReminder = viewModel::addReminder,
             onDeleteReminder = viewModel::deleteReminder,
             onAddAttachment = { type, uri, name, mime, size ->
                 viewModel.addAttachment(selectedTask.id, type, uri, name, mime, size)

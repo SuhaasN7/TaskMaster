@@ -37,11 +37,11 @@ fun InboxScreen(
         onSetPriority = viewModel::setPriority,
         onStartTaskFocus = onStartTaskFocus,
         onOpenFocusTimer = onOpenFocusTimer,
-        onAddTask = { title, notes, dueDate, priority, bucket, areaId, projectId ->
+        onAddTask = { title, notes, scheduledEpochDay, priority, bucket, areaId, projectId ->
             viewModel.addTask(
                 title = title,
                 notes = notes,
-                dueDate = dueDate,
+                scheduledDateEpochDay = scheduledEpochDay,
                 priority = priority,
                 scheduleBucket = bucket,
                 areaId = areaId,

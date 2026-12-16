@@ -71,7 +71,7 @@ fun TaskListScreen(
     onAddTask: (
         title: String,
         notes: String,
-        dueDateMillis: Long?,
+        scheduledEpochDay: Long?,
         priority: Priority,
         bucket: ScheduleBucket,
         areaId: Long?,

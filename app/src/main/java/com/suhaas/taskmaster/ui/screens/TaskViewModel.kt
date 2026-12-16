@@ -175,6 +175,7 @@ class TaskViewModel @Inject constructor(
     fun addTask(
         title: String,
         dueDate: Long? = null,
+        scheduledDateEpochDay: Long? = null,
         priority: Priority = Priority.NONE,
         notes: String = "",
         scheduleBucket: ScheduleBucket? = null,
@@ -190,6 +191,7 @@ class TaskViewModel @Inject constructor(
             repository.addTask(
                 title = title.trim(),
                 dueDate = dueDate,
+                scheduledDateEpochDay = scheduledDateEpochDay,
                 priority = priority,
                 notes = notes,
                 scheduleBucket = scheduleBucket,

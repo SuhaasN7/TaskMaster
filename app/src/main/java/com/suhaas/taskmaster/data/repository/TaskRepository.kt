@@ -94,6 +94,7 @@ class TaskRepository @Inject constructor(
     suspend fun addTask(
         title: String,
         dueDate: Long? = null,
+        scheduledDateEpochDay: Long? = null,
         priority: Priority = Priority.NONE,
         notes: String = "",
         scheduleBucket: ScheduleBucket? = null,
@@ -104,7 +105,7 @@ class TaskRepository @Inject constructor(
         headingId: Long? = null,
         recurrenceRule: RecurrenceRule = RecurrenceRule()
     ): Long {
-        val scheduledEpochDay = dueDate?.let { Task.millisToEpochDay(it) }
+        val scheduledEpochDay = scheduledDateEpochDay ?: dueDate?.let { Task.millisToEpochDay(it) }
         val resolvedBucket = scheduleBucket ?: resolveScheduleBucket(
             scheduledEpochDay = scheduledEpochDay,
             areaId = areaId,
