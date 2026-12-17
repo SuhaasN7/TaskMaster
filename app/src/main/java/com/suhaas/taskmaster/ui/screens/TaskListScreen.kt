@@ -56,6 +56,8 @@ import com.suhaas.taskmaster.ui.components.flagIcon
 import com.suhaas.taskmaster.ui.components.pressScale
 import com.suhaas.taskmaster.ui.theme.TaskMasterMotion
 
+val LocalSnackbarHostState = compositionLocalOf<SnackbarHostState?> { null }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TaskListScreen(
@@ -86,6 +88,7 @@ fun TaskListScreen(
     projects: List<Project> = emptyList(),
     showBelongsToBadge: Boolean = true,
     allowAdd: Boolean = true,
+    showListWhenEmpty: Boolean = false,
     extraTopBarActions: @Composable RowScope.() -> Unit = {},
     headerContent: @Composable () -> Unit = {},
     customListContent: (LazyListScope.(filteredTasks: List<Task>) -> Unit)? = null
@@ -129,8 +132,15 @@ fun TaskListScreen(
         label = "filterIconRotation"
     )
 
+    val snackbarHostState = LocalSnackbarHostState.current
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
+        snackbarHost = {
+            if (snackbarHostState != null) {
+                SnackbarHost(hostState = snackbarHostState)
+            }
+        },
         topBar = {
             TopAppBar(
                 title = {
@@ -273,8 +283,9 @@ fun TaskListScreen(
 
             headerContent()
 
+            val showEmptyState = displayedTasks.isEmpty() && !showListWhenEmpty
             AnimatedContent(
-                targetState = displayedTasks.isEmpty() && customListContent == null,
+                targetState = showEmptyState,
                 transitionSpec = {
                     fadeIn(TaskMasterMotion.emphasizedTween(240))
                         .togetherWith(fadeOut(TaskMasterMotion.emphasizedTween(160)))
@@ -283,11 +294,6 @@ fun TaskListScreen(
                 label = "taskListOrEmpty"
             ) { isEmpty ->
                 if (isEmpty) {
-                    EmptyTaskState(
-                        filteredPriority = selectedPriorityFilter,
-                        onClearFilter = { selectedPriorityFilter = null }
-                    )
-                } else if (displayedTasks.isEmpty() && customListContent != null) {
                     EmptyTaskState(
                         filteredPriority = selectedPriorityFilter,
                         onClearFilter = { selectedPriorityFilter = null }

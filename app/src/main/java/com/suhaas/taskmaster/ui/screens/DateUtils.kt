@@ -1,22 +1,15 @@
 package com.suhaas.taskmaster.ui.screens
 
-import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Date
 import java.util.Locale
 
 private val shortDateFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
 private val weekdayDateFormatter = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())
 private val timeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
-
-fun formatDueDate(millis: Long): String {
-    val formatter = SimpleDateFormat("MMM d", Locale.getDefault())
-    return formatter.format(Date(millis))
-}
 
 fun formatEpochDay(epochDay: Long): String {
     val date = LocalDate.ofEpochDay(epochDay)

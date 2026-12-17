@@ -1,5 +1,6 @@
 package com.suhaas.taskmaster
 
+import com.suhaas.taskmaster.data.local.DatabaseTransactionRunner
 import com.suhaas.taskmaster.data.local.dao.AreaDao
 import com.suhaas.taskmaster.data.local.dao.AttachmentDao
 import com.suhaas.taskmaster.data.local.dao.ProjectDao
@@ -21,8 +22,10 @@ import com.suhaas.taskmaster.data.local.relation.TaskDetails
 import com.suhaas.taskmaster.data.repository.TaskRepository
 import com.suhaas.taskmaster.domain.model.Priority
 import com.suhaas.taskmaster.domain.model.TaskStatus
+import com.suhaas.taskmaster.domain.model.TimeSessionStatus
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -81,25 +84,46 @@ class TaskPriorityTest {
 
 internal fun createTestRepository(
     taskDao: FakeTaskDao = FakeTaskDao(),
-    subtaskDao: FakeSubtaskDao = FakeSubtaskDao()
+    areaDao: FakeAreaDao = FakeAreaDao(),
+    projectDao: FakeProjectDao = FakeProjectDao(),
+    subtaskDao: FakeSubtaskDao = FakeSubtaskDao(),
+    reminderDao: FakeReminderDao = FakeReminderDao(),
+    attachmentDao: FakeAttachmentDao = FakeAttachmentDao(),
+    timeSessionDao: FakeTimeSessionDao = FakeTimeSessionDao(),
+    transactionRunner: DatabaseTransactionRunner = DatabaseTransactionRunner.NoOp
 ) = TaskRepository(
     taskDao = taskDao,
-    areaDao = FakeAreaDao(),
-    projectDao = FakeProjectDao(),
+    areaDao = areaDao,
+    projectDao = projectDao,
     subtaskDao = subtaskDao,
-    reminderDao = FakeReminderDao(),
-    attachmentDao = FakeAttachmentDao(),
-    timeSessionDao = FakeTimeSessionDao()
+    reminderDao = reminderDao,
+    attachmentDao = attachmentDao,
+    timeSessionDao = timeSessionDao,
+    transactionRunner = transactionRunner
 )
 
-internal class FakeTaskDao(initial: List<TaskEntity> = emptyList()) : TaskDao {
+internal class FakeTaskDao(
+    initial: List<TaskEntity> = emptyList(),
+    private val reminderDao: FakeReminderDao? = null
+) : TaskDao {
     private val tasks = MutableStateFlow(initial)
     private var nextId = (initial.maxOfOrNull { it.id } ?: 0L) + 1L
 
     override fun getAllTasks(): Flow<List<TaskEntity>> = tasks
 
     override fun getAllTaskDetails(): Flow<List<TaskDetails>> =
-        tasks.map { list -> list.map { TaskDetails(task = it) } }
+        if (reminderDao == null) {
+            tasks.map { list -> list.map { TaskDetails(task = it) } }
+        } else {
+            combine(tasks, reminderDao.items) { taskList, reminderList ->
+                taskList.map { task ->
+                    TaskDetails(
+                        task = task,
+                        reminders = reminderList.filter { it.taskId == task.id }
+                    )
+                }
+            }
+        }
 
     override fun getTaskDetailsById(taskId: Long): Flow<TaskDetails?> =
         tasks.map { list -> list.find { it.id == taskId }?.let { TaskDetails(task = it) } }
@@ -115,6 +139,17 @@ internal class FakeTaskDao(initial: List<TaskEntity> = emptyList()) : TaskDao {
 
     override suspend fun getTaskById(taskId: Long): TaskEntity? =
         tasks.value.find { it.id == taskId }
+
+    override suspend fun hasExistingRecurrenceSuccessor(
+        templateId: Long,
+        nextEpochDay: Long,
+        excludeTaskId: Long
+    ): Boolean = tasks.value.any { candidate ->
+        !candidate.isRecurringTemplate &&
+            candidate.id != excludeTaskId &&
+            (candidate.parentTemplateId == templateId || candidate.id == templateId) &&
+            (candidate.status == TaskStatus.OPEN || candidate.scheduledDateEpochDay == nextEpochDay)
+    }
 
     override suspend fun insertTask(task: TaskEntity): Long {
         val assigned = if (task.id == 0L) task.copy(id = nextId++) else task
@@ -166,54 +201,157 @@ internal class FakeSubtaskDao : SubtaskDao {
     }
 }
 
-private class FakeAreaDao : AreaDao {
-    override fun getAllAreas(): Flow<List<AreaEntity>> = flowOf(emptyList())
+internal class FakeAreaDao(initial: List<AreaEntity> = emptyList()) : AreaDao {
+    private val items = MutableStateFlow(initial)
+    private var nextId = (initial.maxOfOrNull { it.id } ?: 0L) + 1L
+
+    override fun getAllAreas(): Flow<List<AreaEntity>> = items
     override fun getAllAreasWithDetails(): Flow<List<AreaWithDetails>> = flowOf(emptyList())
     override fun getAreaWithDetails(areaId: Long): Flow<AreaWithDetails?> = flowOf(null)
-    override suspend fun getAreaById(areaId: Long): AreaEntity? = null
-    override suspend fun insertArea(area: AreaEntity): Long = 1L
-    override suspend fun updateArea(area: AreaEntity) {}
-    override suspend fun deleteArea(area: AreaEntity) {}
+    override suspend fun getAreaById(areaId: Long): AreaEntity? = items.value.find { it.id == areaId }
+    override suspend fun insertArea(area: AreaEntity): Long {
+        val assigned = if (area.id == 0L) area.copy(id = nextId++) else area
+        items.value = items.value.filterNot { it.id == assigned.id } + assigned
+        return assigned.id
+    }
+    override suspend fun updateArea(area: AreaEntity) {
+        items.value = items.value.map { if (it.id == area.id) area else it }
+    }
+    override suspend fun deleteArea(area: AreaEntity) {
+        items.value = items.value.filterNot { it.id == area.id }
+    }
 }
 
-private class FakeProjectDao : ProjectDao {
-    override fun getAllProjects(): Flow<List<ProjectEntity>> = flowOf(emptyList())
-    override fun getProjectsByArea(areaId: Long): Flow<List<ProjectEntity>> = flowOf(emptyList())
+internal class FakeProjectDao(
+    initialProjects: List<ProjectEntity> = emptyList(),
+    initialHeadings: List<ProjectHeadingEntity> = emptyList()
+) : ProjectDao {
+    private val projects = MutableStateFlow(initialProjects)
+    private val headings = MutableStateFlow(initialHeadings)
+    private var nextProjectId = (initialProjects.maxOfOrNull { it.id } ?: 0L) + 1L
+    private var nextHeadingId = (initialHeadings.maxOfOrNull { it.id } ?: 0L) + 1L
+
+    override fun getAllProjects(): Flow<List<ProjectEntity>> = projects
+    override fun getProjectsByArea(areaId: Long): Flow<List<ProjectEntity>> =
+        projects.map { list -> list.filter { it.areaId == areaId } }
     override fun getAllProjectsWithDetails(): Flow<List<ProjectWithDetails>> = flowOf(emptyList())
     override fun getProjectWithDetails(projectId: Long): Flow<ProjectWithDetails?> = flowOf(null)
-    override suspend fun getProjectById(projectId: Long): ProjectEntity? = null
-    override suspend fun insertProject(project: ProjectEntity): Long = 1L
-    override suspend fun updateProject(project: ProjectEntity) {}
-    override suspend fun deleteProject(project: ProjectEntity) {}
-    override fun getHeadingsForProject(projectId: Long): Flow<List<ProjectHeadingEntity>> = flowOf(emptyList())
-    override suspend fun insertHeading(heading: ProjectHeadingEntity): Long = 1L
-    override suspend fun updateHeading(heading: ProjectHeadingEntity) {}
-    override suspend fun deleteHeading(heading: ProjectHeadingEntity) {}
+    override suspend fun getProjectById(projectId: Long): ProjectEntity? =
+        projects.value.find { it.id == projectId }
+    override suspend fun insertProject(project: ProjectEntity): Long {
+        val assigned = if (project.id == 0L) project.copy(id = nextProjectId++) else project
+        projects.value = projects.value.filterNot { it.id == assigned.id } + assigned
+        return assigned.id
+    }
+    override suspend fun updateProject(project: ProjectEntity) {
+        projects.value = projects.value.map { if (it.id == project.id) project else it }
+    }
+    override suspend fun deleteProject(project: ProjectEntity) {
+        projects.value = projects.value.filterNot { it.id == project.id }
+    }
+    override fun getHeadingsForProject(projectId: Long): Flow<List<ProjectHeadingEntity>> =
+        headings.map { list -> list.filter { it.projectId == projectId } }
+    override suspend fun getHeadingById(headingId: Long): ProjectHeadingEntity? =
+        headings.value.find { it.id == headingId }
+    override suspend fun insertHeading(heading: ProjectHeadingEntity): Long {
+        val assigned = if (heading.id == 0L) heading.copy(id = nextHeadingId++) else heading
+        headings.value = headings.value.filterNot { it.id == assigned.id } + assigned
+        return assigned.id
+    }
+    override suspend fun updateHeading(heading: ProjectHeadingEntity) {
+        headings.value = headings.value.map { if (it.id == heading.id) heading else it }
+    }
+    override suspend fun deleteHeading(heading: ProjectHeadingEntity) {
+        headings.value = headings.value.filterNot { it.id == heading.id }
+    }
 }
 
-private class FakeReminderDao : ReminderDao {
-    override fun getRemindersForTask(taskId: Long): Flow<List<ReminderEntity>> = flowOf(emptyList())
-    override suspend fun getDueReminders(nowMillis: Long): List<ReminderEntity> = emptyList()
-    override fun getUpcomingReminders(): Flow<List<ReminderEntity>> = flowOf(emptyList())
-    override suspend fun insertReminder(reminder: ReminderEntity): Long = 1L
-    override suspend fun updateReminder(reminder: ReminderEntity) {}
-    override suspend fun markTriggered(reminderId: Long) {}
-    override suspend fun deleteReminder(reminder: ReminderEntity) {}
+internal class FakeReminderDao : ReminderDao {
+    val items = MutableStateFlow<List<ReminderEntity>>(emptyList())
+    private var nextId = 1L
+
+    override fun getRemindersForTask(taskId: Long): Flow<List<ReminderEntity>> =
+        items.map { list -> list.filter { it.taskId == taskId } }
+    override suspend fun getReminderById(reminderId: Long): ReminderEntity? =
+        items.value.find { it.id == reminderId }
+    override suspend fun getActiveFutureReminders(nowMillis: Long): List<ReminderEntity> =
+        items.value
+            .filter { it.isEnabled && !it.isTriggered && it.triggerAtMillis > nowMillis }
+            .sortedBy { it.triggerAtMillis }
+    override suspend fun getDueReminders(nowMillis: Long): List<ReminderEntity> =
+        items.value.filter { it.isEnabled && !it.isTriggered && it.triggerAtMillis <= nowMillis }
+    override fun getUpcomingReminders(): Flow<List<ReminderEntity>> = items
+    override suspend fun insertReminder(reminder: ReminderEntity): Long {
+        val assigned = if (reminder.id == 0L) reminder.copy(id = nextId++) else reminder
+        items.value = items.value.filterNot { it.id == assigned.id } + assigned
+        return assigned.id
+    }
+    override suspend fun insertReminders(reminders: List<ReminderEntity>) {
+        reminders.forEach { insertReminder(it) }
+    }
+    override suspend fun updateReminder(reminder: ReminderEntity) {
+        items.value = items.value.map { if (it.id == reminder.id) reminder else it }
+    }
+    override suspend fun markTriggered(reminderId: Long) {
+        items.value = items.value.map { if (it.id == reminderId) it.copy(isTriggered = true) else it }
+    }
+    override suspend fun deleteReminder(reminder: ReminderEntity) {
+        items.value = items.value.filterNot { it.id == reminder.id }
+    }
 }
 
-private class FakeAttachmentDao : AttachmentDao {
-    override fun getAttachmentsForTask(taskId: Long): Flow<List<AttachmentEntity>> = flowOf(emptyList())
-    override suspend fun insertAttachment(attachment: AttachmentEntity): Long = 1L
-    override suspend fun updateAttachment(attachment: AttachmentEntity) {}
-    override suspend fun deleteAttachment(attachment: AttachmentEntity) {}
+internal class FakeAttachmentDao : AttachmentDao {
+    val items = MutableStateFlow<List<AttachmentEntity>>(emptyList())
+    private var nextId = 1L
+
+    override fun getAttachmentsForTask(taskId: Long): Flow<List<AttachmentEntity>> =
+        items.map { list -> list.filter { it.taskId == taskId } }
+    override suspend fun insertAttachment(attachment: AttachmentEntity): Long {
+        val assigned = if (attachment.id == 0L) attachment.copy(id = nextId++) else attachment
+        items.value = items.value.filterNot { it.id == assigned.id } + assigned
+        return assigned.id
+    }
+    override suspend fun insertAttachments(attachments: List<AttachmentEntity>) {
+        attachments.forEach { insertAttachment(it) }
+    }
+    override suspend fun updateAttachment(attachment: AttachmentEntity) {
+        items.value = items.value.map { if (it.id == attachment.id) attachment else it }
+    }
+    override suspend fun deleteAttachment(attachment: AttachmentEntity) {
+        items.value = items.value.filterNot { it.id == attachment.id }
+    }
 }
 
-private class FakeTimeSessionDao : TimeSessionDao {
-    override fun getSessionsForTask(taskId: Long): Flow<List<TimeSessionEntity>> = flowOf(emptyList())
-    override fun getActiveSession(): Flow<TimeSessionEntity?> = flowOf(null)
+internal class FakeTimeSessionDao : TimeSessionDao {
+    val items = MutableStateFlow<List<TimeSessionEntity>>(emptyList())
+    private var nextId = 1L
+
+    override fun getSessionsForTask(taskId: Long): Flow<List<TimeSessionEntity>> =
+        items.map { list -> list.filter { it.taskId == taskId } }
+    override fun getActiveSession(): Flow<TimeSessionEntity?> =
+        items.map { list ->
+            list.filter { it.status == TimeSessionStatus.RUNNING || it.status == TimeSessionStatus.PAUSED }
+                .maxByOrNull { it.startedAtMillis }
+        }
+    override suspend fun getActiveSessionOnce(): TimeSessionEntity? =
+        items.value
+            .filter { it.status == TimeSessionStatus.RUNNING || it.status == TimeSessionStatus.PAUSED }
+            .maxByOrNull { it.startedAtMillis }
     override fun getTotalTrackedSecondsForTask(taskId: Long): Flow<Int> = flowOf(0)
-    override fun getSessionsInRange(startMillis: Long, endMillis: Long): Flow<List<TimeSessionEntity>> = flowOf(emptyList())
-    override suspend fun insertSession(session: TimeSessionEntity): Long = 1L
-    override suspend fun updateSession(session: TimeSessionEntity) {}
-    override suspend fun deleteSession(session: TimeSessionEntity) {}
+    override fun getSessionsInRange(startMillis: Long, endMillis: Long): Flow<List<TimeSessionEntity>> =
+        flowOf(emptyList())
+    override suspend fun insertSession(session: TimeSessionEntity): Long {
+        val assigned = if (session.id == 0L) session.copy(id = nextId++) else session
+        items.value = items.value.filterNot { it.id == assigned.id } + assigned
+        return assigned.id
+    }
+    override suspend fun insertSessions(sessions: List<TimeSessionEntity>) {
+        sessions.forEach { insertSession(it) }
+    }
+    override suspend fun updateSession(session: TimeSessionEntity) {
+        items.value = items.value.map { if (it.id == session.id) session else it }
+    }
+    override suspend fun deleteSession(session: TimeSessionEntity) {
+        items.value = items.value.filterNot { it.id == session.id }
+    }
 }

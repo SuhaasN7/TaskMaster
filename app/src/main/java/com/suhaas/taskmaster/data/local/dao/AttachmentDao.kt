@@ -18,6 +18,9 @@ interface AttachmentDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAttachment(attachment: AttachmentEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAttachments(attachments: List<AttachmentEntity>)
+
     @Update
     suspend fun updateAttachment(attachment: AttachmentEntity)
 

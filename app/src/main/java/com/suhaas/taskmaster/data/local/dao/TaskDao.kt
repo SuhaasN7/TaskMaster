@@ -78,6 +78,23 @@ interface TaskDao {
     @Query("SELECT * FROM tasks WHERE id = :taskId")
     suspend fun getTaskById(taskId: Long): TaskEntity?
 
+    @Query(
+        """
+        SELECT EXISTS(
+            SELECT 1 FROM tasks
+            WHERE isRecurringTemplate = 0
+              AND id != :excludeTaskId
+              AND (parentTemplateId = :templateId OR id = :templateId)
+              AND (status = 'OPEN' OR scheduledDateEpochDay = :nextEpochDay)
+        )
+        """
+    )
+    suspend fun hasExistingRecurrenceSuccessor(
+        templateId: Long,
+        nextEpochDay: Long,
+        excludeTaskId: Long
+    ): Boolean
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTask(task: TaskEntity): Long
 

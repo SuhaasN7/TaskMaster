@@ -2,6 +2,8 @@ package com.suhaas.taskmaster.di
 
 import android.content.Context
 import androidx.room.Room
+import com.suhaas.taskmaster.data.local.DatabaseTransactionRunner
+import com.suhaas.taskmaster.data.local.RoomTransactionRunner
 import com.suhaas.taskmaster.data.local.TaskMasterDatabase
 import com.suhaas.taskmaster.data.local.dao.AreaDao
 import com.suhaas.taskmaster.data.local.dao.AttachmentDao
@@ -31,9 +33,16 @@ object DatabaseModule {
             TaskMasterDatabase::class.java,
             "taskmaster_db"
         )
-            .fallbackToDestructiveMigration()
+            // Only allow destructive resets from pre-release v1/v2 schemas.
+            // From v3 onward, schema changes require explicit Migration objects so user data is preserved.
+            .fallbackToDestructiveMigrationFrom(1, 2)
             .build()
     }
+
+    @Provides
+    @Singleton
+    fun provideTransactionRunner(database: TaskMasterDatabase): DatabaseTransactionRunner =
+        RoomTransactionRunner(database)
 
     @Provides
     @Singleton

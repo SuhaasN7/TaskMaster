@@ -10,14 +10,69 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.suhaas.taskmaster.MainActivity
 import com.suhaas.taskmaster.R
+import com.suhaas.taskmaster.data.repository.TaskRepository
+import com.suhaas.taskmaster.domain.model.TaskStatus
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import javax.inject.Inject
 
+@AndroidEntryPoint
 class ReminderReceiver : BroadcastReceiver() {
+
+    @Inject
+    lateinit var repository: TaskRepository
 
     override fun onReceive(context: Context, intent: Intent) {
         val reminderId = intent.getLongExtra(EXTRA_REMINDER_ID, 0L)
-        val taskTitle = intent.getStringExtra(EXTRA_TASK_TITLE) ?: "Task Reminder"
-        val taskNotes = intent.getStringExtra(EXTRA_TASK_NOTES).orEmpty()
+        val fallbackTitle = intent.getStringExtra(EXTRA_TASK_TITLE) ?: "Task Reminder"
+        val fallbackNotes = intent.getStringExtra(EXTRA_TASK_NOTES).orEmpty()
 
+        val pendingResult = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                var resolvedTitle = fallbackTitle
+                var resolvedNotes = fallbackNotes
+                var shouldNotify = true
+
+                if (reminderId > 0L) {
+                    val reminder = repository.getReminderById(reminderId)
+                    if (reminder == null || !reminder.isEnabled) {
+                        shouldNotify = false
+                    } else {
+                        repository.markReminderTriggered(reminderId)
+                        val task = repository.getTaskSnapshot(reminder.taskId)
+                        if (task == null || task.status != TaskStatus.OPEN) {
+                            shouldNotify = false
+                        } else {
+                            resolvedTitle = task.title
+                            resolvedNotes = task.notes
+                        }
+                    }
+                }
+
+                if (shouldNotify) {
+                    postReminderNotification(
+                        context = context,
+                        reminderId = reminderId,
+                        title = resolvedTitle,
+                        notes = resolvedNotes
+                    )
+                }
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+
+    private fun postReminderNotification(
+        context: Context,
+        reminderId: Long,
+        title: String,
+        notes: String
+    ) {
         ensureChannel(context)
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
@@ -31,10 +86,11 @@ class ReminderReceiver : BroadcastReceiver() {
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher_round)
-            .setContentTitle(taskTitle)
-            .setContentText(taskNotes.ifBlank { "Scheduled reminder" })
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(notes.ifBlank { "Scheduled reminder" })
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .setContentIntent(contentIntent)
             .build()

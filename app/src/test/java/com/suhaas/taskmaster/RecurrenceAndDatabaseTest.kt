@@ -1,15 +1,22 @@
 package com.suhaas.taskmaster
 
+import com.suhaas.taskmaster.data.local.DatabaseTransactionRunner
 import com.suhaas.taskmaster.data.local.converter.TaskMasterConverters
+import com.suhaas.taskmaster.data.local.entity.AreaEntity
+import com.suhaas.taskmaster.data.local.entity.ProjectEntity
+import com.suhaas.taskmaster.domain.model.Attachment
 import com.suhaas.taskmaster.domain.model.AttachmentType
 import com.suhaas.taskmaster.domain.model.PomodoroPhase
 import com.suhaas.taskmaster.domain.model.Priority
 import com.suhaas.taskmaster.domain.model.RecurrenceFrequency
 import com.suhaas.taskmaster.domain.model.RecurrenceMode
 import com.suhaas.taskmaster.domain.model.RecurrenceRule
+import com.suhaas.taskmaster.domain.model.Reminder
 import com.suhaas.taskmaster.domain.model.ScheduleBucket
+import com.suhaas.taskmaster.domain.model.Subtask
 import com.suhaas.taskmaster.domain.model.Task
 import com.suhaas.taskmaster.domain.model.TaskStatus
+import com.suhaas.taskmaster.domain.model.TimeSession
 import com.suhaas.taskmaster.domain.model.TimeSessionStatus
 import com.suhaas.taskmaster.domain.model.TimeTrackingMode
 import com.suhaas.taskmaster.domain.recurrence.RecurrenceCalculator
@@ -152,6 +159,119 @@ class RecurrenceAndDatabaseTest {
         assertEquals(1, clonedSubtasks.size)
         assertEquals("Living room", clonedSubtasks.single().title)
         assertFalse(clonedSubtasks.single().isCompleted)
+    }
+
+    @Test
+    fun recompletingRecurringTask_doesNotSpawnDuplicateOccurrence_andRunsInTransaction() = runBlocking {
+        var transactionCount = 0
+        val countingRunner = object : DatabaseTransactionRunner {
+            override suspend fun <R> runInTransaction(block: suspend () -> R): R {
+                transactionCount++
+                return block()
+            }
+        }
+        val taskDao = FakeTaskDao()
+        val repository = createTestRepository(taskDao = taskDao, transactionRunner = countingRunner)
+
+        val rule = RecurrenceRule(
+            mode = RecurrenceMode.FIXED_SCHEDULE,
+            frequency = RecurrenceFrequency.DAILY,
+            interval = 1
+        )
+        val dec5 = LocalDate.of(2026, 12, 5)
+        repository.addTask(
+            title = "Daily review",
+            scheduledDateEpochDay = dec5.toEpochDay(),
+            scheduleBucket = ScheduleBucket.TODAY,
+            recurrenceRule = rule
+        )
+
+        val original = repository.getTasks().first().single()
+        repository.toggleComplete(original, completionDate = dec5)
+        assertEquals(2, repository.getTasks().first().size)
+        assertEquals(1, transactionCount)
+
+        // Uncheck and re-check the original occurrence: must NOT create a duplicate Dec 6 task.
+        val completedOriginal = repository.getTasks().first().first { it.id == original.id }
+        repository.toggleComplete(completedOriginal, completionDate = dec5)
+        val reopenedOriginal = repository.getTasks().first().first { it.id == original.id }
+        repository.toggleComplete(reopenedOriginal, completionDate = dec5)
+
+        val tasksAfterRecomplete = repository.getTasks().first()
+        assertEquals(2, tasksAfterRecomplete.size)
+        assertEquals(3, transactionCount)
+
+        // Completing the Dec 6 occurrence legitimately creates Dec 7.
+        val dec6Occurrence = tasksAfterRecomplete.first { !it.isCompleted }
+        repository.toggleComplete(dec6Occurrence, completionDate = LocalDate.of(2026, 12, 6))
+        val tasksAfterSecond = repository.getTasks().first()
+        assertEquals(3, tasksAfterSecond.size)
+        assertEquals(
+            LocalDate.of(2026, 12, 7).toEpochDay(),
+            tasksAfterSecond.first { !it.isCompleted }.scheduledDateEpochDay
+        )
+    }
+
+    @Test
+    fun restoreTask_recreatesTaskWithChildrenAndSanitizesMissingForeignKeys() = runBlocking {
+        val taskDao = FakeTaskDao()
+        val areaDao = FakeAreaDao(listOf(AreaEntity(id = 10L, title = "Work")))
+        val projectDao = FakeProjectDao(
+            initialProjects = listOf(ProjectEntity(id = 20L, title = "Launch", areaId = 10L))
+        )
+        val subtaskDao = FakeSubtaskDao()
+        val reminderDao = FakeReminderDao()
+        val attachmentDao = FakeAttachmentDao()
+        val timeSessionDao = FakeTimeSessionDao()
+        var transactionCount = 0
+        val runner = object : DatabaseTransactionRunner {
+            override suspend fun <R> runInTransaction(block: suspend () -> R): R {
+                transactionCount++
+                return block()
+            }
+        }
+        val repository = createTestRepository(
+            taskDao = taskDao,
+            areaDao = areaDao,
+            projectDao = projectDao,
+            subtaskDao = subtaskDao,
+            reminderDao = reminderDao,
+            attachmentDao = attachmentDao,
+            timeSessionDao = timeSessionDao,
+            transactionRunner = runner
+        )
+
+        val deletedTask = Task(
+            id = 42L,
+            title = "Prepare release notes",
+            notes = "Include changelog",
+            priority = Priority.HIGH,
+            areaId = 10L,
+            projectId = 20L,
+            headingId = 999L, // Missing heading should be cleared safely
+            subtasks = listOf(Subtask(id = 1L, taskId = 42L, title = "Draft bullet points")),
+            reminders = listOf(Reminder(id = 2L, taskId = 42L, triggerAtMillis = 999_999L)),
+            attachments = listOf(
+                Attachment(id = 3L, taskId = 42L, type = AttachmentType.LINK, uri = "https://example.com", displayName = "Spec")
+            ),
+            timeSessions = listOf(
+                TimeSession(id = 4L, taskId = 42L, status = TimeSessionStatus.COMPLETED, elapsedSeconds = 1500)
+            )
+        )
+
+        val restoredId = repository.restoreTask(deletedTask)
+
+        assertEquals(1, transactionCount)
+        assertEquals(42L, restoredId)
+        val restored = repository.getTasks().first().single()
+        assertEquals("Prepare release notes", restored.title)
+        assertEquals(10L, restored.areaId)
+        assertEquals(20L, restored.projectId)
+        assertNull(restored.headingId)
+        assertEquals(1, subtaskDao.getSubtasksForTaskOnce(42L).size)
+        assertEquals(1, reminderDao.items.value.size)
+        assertEquals(1, attachmentDao.items.value.size)
+        assertEquals(1, timeSessionDao.items.value.size)
     }
 
     @Test

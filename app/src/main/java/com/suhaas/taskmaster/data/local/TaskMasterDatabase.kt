@@ -32,7 +32,7 @@ import com.suhaas.taskmaster.data.local.entity.TimeSessionEntity
         TimeSessionEntity::class
     ],
     version = 3,
-    exportSchema = false
+    exportSchema = true
 )
 @TypeConverters(TaskMasterConverters::class)
 abstract class TaskMasterDatabase : RoomDatabase() {

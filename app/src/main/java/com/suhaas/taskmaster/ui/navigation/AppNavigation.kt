@@ -31,6 +31,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -49,6 +52,7 @@ import com.suhaas.taskmaster.ui.screens.AnytimeScreen
 import com.suhaas.taskmaster.ui.screens.AreaScreen
 import com.suhaas.taskmaster.ui.screens.CreateNamedEntityDialog
 import com.suhaas.taskmaster.ui.screens.InboxScreen
+import com.suhaas.taskmaster.ui.screens.LocalSnackbarHostState
 import com.suhaas.taskmaster.ui.screens.LogbookScreen
 import com.suhaas.taskmaster.ui.screens.ProjectScreen
 import com.suhaas.taskmaster.ui.screens.SomedayScreen
@@ -62,6 +66,7 @@ import com.suhaas.taskmaster.ui.theme.Things3Blue
 import com.suhaas.taskmaster.ui.theme.Things3LogbookGreen
 import com.suhaas.taskmaster.ui.theme.Things3SomedayAmber
 import com.suhaas.taskmaster.ui.theme.Things3TodayYellow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 object Routes {
@@ -104,7 +109,40 @@ fun AppNavigation(
 ) {
     val navController = rememberNavController()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshCurrentDate()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(viewModel, snackbarHostState) {
+        viewModel.deletedTaskEvents.collectLatest { deletedTask ->
+            val shortTitle = if (deletedTask.title.length > 32) {
+                "${deletedTask.title.take(31)}…"
+            } else {
+                deletedTask.title
+            }
+            val result = snackbarHostState.showSnackbar(
+                message = "Deleted \"$shortTitle\"",
+                actionLabel = "Undo",
+                withDismissAction = true,
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                viewModel.restoreTask(deletedTask)
+            }
+        }
+    }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: Routes.INBOX
     val currentAreaId = backStackEntry?.arguments?.getLong("areaId")
@@ -145,7 +183,8 @@ fun AppNavigation(
         scope.launch { drawerState.close() }
     }
 
-    ModalNavigationDrawer(
+    CompositionLocalProvider(LocalSnackbarHostState provides snackbarHostState) {
+        ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
             ModalDrawerSheet {
@@ -378,6 +417,7 @@ fun AppNavigation(
                 onExpand = { showTimerSheet = true }
             )
         }
+    }
     }
 
     if (selectedTask != null) {

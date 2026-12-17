@@ -1,5 +1,6 @@
 package com.suhaas.taskmaster.data.repository
 
+import com.suhaas.taskmaster.data.local.DatabaseTransactionRunner
 import com.suhaas.taskmaster.data.local.dao.AreaDao
 import com.suhaas.taskmaster.data.local.dao.AttachmentDao
 import com.suhaas.taskmaster.data.local.dao.ProjectDao
@@ -41,7 +42,8 @@ class TaskRepository @Inject constructor(
     private val subtaskDao: SubtaskDao,
     private val reminderDao: ReminderDao,
     private val attachmentDao: AttachmentDao,
-    private val timeSessionDao: TimeSessionDao
+    private val timeSessionDao: TimeSessionDao,
+    private val transactionRunner: DatabaseTransactionRunner = DatabaseTransactionRunner.NoOp
 ) {
     fun getTasks(): Flow<List<Task>> =
         taskDao.getAllTaskDetails().map { list ->
@@ -91,6 +93,9 @@ class TaskRepository @Inject constructor(
     fun getTaskById(taskId: Long): Flow<Task?> =
         taskDao.getTaskDetailsById(taskId).map { it?.toDomain() }
 
+    suspend fun getTaskSnapshot(taskId: Long): Task? =
+        taskDao.getTaskById(taskId)?.toDomain()
+
     suspend fun addTask(
         title: String,
         dueDate: Long? = null,
@@ -137,21 +142,23 @@ class TaskRepository @Inject constructor(
     }
 
     suspend fun toggleComplete(task: Task, completionDate: LocalDate = LocalDate.now()) {
-        val now = System.currentTimeMillis()
-        val completing = !task.isCompleted
-        val nextStatus = if (completing) TaskStatus.COMPLETED else TaskStatus.OPEN
-        val completedAt = if (completing) now else null
+        transactionRunner.runInTransaction {
+            val now = System.currentTimeMillis()
+            val completing = !task.isCompleted
+            val nextStatus = if (completing) TaskStatus.COMPLETED else TaskStatus.OPEN
+            val completedAt = if (completing) now else null
 
-        taskDao.updateTask(
-            task.toEntity(
-                status = nextStatus,
-                completedAt = completedAt,
-                updatedAt = now
+            taskDao.updateTask(
+                task.toEntity(
+                    status = nextStatus,
+                    completedAt = completedAt,
+                    updatedAt = now
+                )
             )
-        )
 
-        if (completing && task.recurrenceRule.isRecurring) {
-            scheduleNextRecurrence(task = task, completionDate = completionDate, nowMillis = now)
+            if (completing && task.recurrenceRule.isRecurring) {
+                scheduleNextRecurrence(task = task, completionDate = completionDate, nowMillis = now)
+            }
         }
     }
 
@@ -168,6 +175,16 @@ class TaskRepository @Inject constructor(
         ) ?: return
 
         val nextEpochDay = nextDate.toEpochDay()
+        val templateId = task.parentTemplateId ?: task.id
+        if (taskDao.hasExistingRecurrenceSuccessor(
+                templateId = templateId,
+                nextEpochDay = nextEpochDay,
+                excludeTaskId = task.id
+            )
+        ) {
+            return
+        }
+
         val todayEpochDay = completionDate.toEpochDay()
         val nextBucket = if (nextEpochDay <= todayEpochDay) {
             ScheduleBucket.TODAY
@@ -188,7 +205,7 @@ class TaskRepository @Inject constructor(
                 scheduleBucket = nextBucket,
                 scheduledDateEpochDay = nextEpochDay,
                 deadlineEpochDay = nextDeadlineEpochDay,
-                parentTemplateId = task.parentTemplateId ?: task.id,
+                parentTemplateId = templateId,
                 completedAt = null,
                 createdAt = nowMillis,
                 updatedAt = nowMillis
@@ -214,6 +231,40 @@ class TaskRepository @Inject constructor(
 
     suspend fun deleteTask(task: Task) {
         taskDao.deleteTask(task.toEntity())
+    }
+
+    suspend fun restoreTask(task: Task): Long = transactionRunner.runInTransaction {
+        val validAreaId = task.areaId?.takeIf { areaDao.getAreaById(it) != null }
+        val validProjectId = task.projectId?.takeIf { projectDao.getProjectById(it) != null }
+        val validHeadingId = if (validProjectId != null) {
+            task.headingId?.takeIf { projectDao.getHeadingById(it) != null }
+        } else {
+            null
+        }
+        val validParentTemplateId = task.parentTemplateId?.takeIf { taskDao.getTaskById(it) != null }
+
+        val restoredId = taskDao.insertTask(
+            task.copy(
+                areaId = validAreaId,
+                projectId = validProjectId,
+                headingId = validHeadingId,
+                parentTemplateId = validParentTemplateId
+            ).toEntity()
+        )
+
+        if (task.subtasks.isNotEmpty()) {
+            subtaskDao.insertSubtasks(task.subtasks.map { it.copy(taskId = restoredId).toEntity() })
+        }
+        if (task.reminders.isNotEmpty()) {
+            reminderDao.insertReminders(task.reminders.map { it.copy(taskId = restoredId).toEntity() })
+        }
+        if (task.attachments.isNotEmpty()) {
+            attachmentDao.insertAttachments(task.attachments.map { it.copy(taskId = restoredId).toEntity() })
+        }
+        if (task.timeSessions.isNotEmpty()) {
+            timeSessionDao.insertSessions(task.timeSessions.map { it.copy(taskId = restoredId).toEntity() })
+        }
+        restoredId
     }
 
     suspend fun updateTask(task: Task) {
@@ -280,6 +331,21 @@ class TaskRepository @Inject constructor(
     fun getRemindersForTask(taskId: Long): Flow<List<Reminder>> =
         reminderDao.getRemindersForTask(taskId).map { list -> list.map { it.toDomain() } }
 
+    suspend fun getReminderById(reminderId: Long): Reminder? =
+        reminderDao.getReminderById(reminderId)?.toDomain()
+
+    suspend fun markReminderTriggered(reminderId: Long) =
+        reminderDao.markTriggered(reminderId)
+
+    suspend fun getActiveFutureRemindersWithTasks(nowMillis: Long): List<Pair<Reminder, Task>> {
+        val activeReminders = reminderDao.getActiveFutureReminders(nowMillis)
+        return activeReminders.mapNotNull { entity ->
+            val task = taskDao.getTaskById(entity.taskId)?.toDomain() ?: return@mapNotNull null
+            if (task.status != TaskStatus.OPEN) return@mapNotNull null
+            entity.toDomain() to task
+        }
+    }
+
     suspend fun addReminder(reminder: Reminder): Long =
         reminderDao.insertReminder(reminder.toEntity())
 
@@ -304,6 +370,9 @@ class TaskRepository @Inject constructor(
     fun getActiveTimeSession(): Flow<TimeSession?> =
         timeSessionDao.getActiveSession().map { it?.toDomain() }
 
+    suspend fun getActiveTimeSessionOnce(): TimeSession? =
+        timeSessionDao.getActiveSessionOnce()?.toDomain()
+
     fun getTotalTrackedSecondsForTask(taskId: Long): Flow<Int> =
         timeSessionDao.getTotalTrackedSecondsForTask(taskId)
 
@@ -311,14 +380,18 @@ class TaskRepository @Inject constructor(
         taskId: Long?,
         mode: TimeTrackingMode,
         phase: PomodoroPhase = if (mode == TimeTrackingMode.POMODORO) PomodoroPhase.FOCUS else PomodoroPhase.FREE_TRACK,
-        targetDurationSeconds: Int? = if (mode == TimeTrackingMode.POMODORO) 25 * 60 else null
+        targetDurationSeconds: Int? = if (mode == TimeTrackingMode.POMODORO) 25 * 60 else null,
+        startedAtMillis: Long = System.currentTimeMillis()
     ): Long = timeSessionDao.insertSession(
         TimeSession(
             taskId = taskId,
             mode = mode,
             phase = phase,
             status = TimeSessionStatus.RUNNING,
-            targetDurationSeconds = targetDurationSeconds
+            startedAtMillis = startedAtMillis,
+            targetDurationSeconds = targetDurationSeconds,
+            elapsedSeconds = 0,
+            createdAt = startedAtMillis
         ).toEntity()
     )
 

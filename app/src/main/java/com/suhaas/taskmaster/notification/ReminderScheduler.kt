@@ -4,15 +4,28 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
-@Singleton
-class ReminderScheduler @Inject constructor(
-    @ApplicationContext private val context: Context
-) {
+interface ReminderScheduler {
     fun scheduleReminder(
+        reminderId: Long,
+        taskTitle: String,
+        taskNotes: String,
+        triggerAtMillis: Long
+    )
+
+    fun cancelReminder(reminderId: Long)
+}
+
+@Singleton
+class AlarmReminderScheduler @Inject constructor(
+    @ApplicationContext private val context: Context
+) : ReminderScheduler {
+
+    override fun scheduleReminder(
         reminderId: Long,
         taskTitle: String,
         taskNotes: String,
@@ -27,17 +40,35 @@ class ReminderScheduler @Inject constructor(
             taskTitle = taskTitle,
             taskNotes = taskNotes
         )
-        alarmManager.setAndAllowWhileIdle(
-            AlarmManager.RTC_WAKEUP,
-            triggerAtMillis,
-            pendingIntent
-        )
+        val canUseExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
+        try {
+            if (canUseExact) {
+                alarmManager.setExactAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAtMillis,
+                    pendingIntent
+                )
+            } else {
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAtMillis,
+                    pendingIntent
+                )
+            }
+        } catch (_: SecurityException) {
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                triggerAtMillis,
+                pendingIntent
+            )
+        }
     }
 
-    fun cancelReminder(reminderId: Long) {
+    override fun cancelReminder(reminderId: Long) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pendingIntent = buildPendingIntent(reminderId = reminderId, taskTitle = "", taskNotes = "")
         alarmManager.cancel(pendingIntent)
+        pendingIntent.cancel()
     }
 
     private fun buildPendingIntent(

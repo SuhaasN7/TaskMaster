@@ -18,6 +18,9 @@ interface TimeSessionDao {
     @Query("SELECT * FROM time_sessions WHERE status IN ('RUNNING', 'PAUSED') ORDER BY startedAtMillis DESC LIMIT 1")
     fun getActiveSession(): Flow<TimeSessionEntity?>
 
+    @Query("SELECT * FROM time_sessions WHERE status IN ('RUNNING', 'PAUSED') ORDER BY startedAtMillis DESC LIMIT 1")
+    suspend fun getActiveSessionOnce(): TimeSessionEntity?
+
     @Query("SELECT COALESCE(SUM(elapsedSeconds), 0) FROM time_sessions WHERE taskId = :taskId AND phase IN ('FOCUS', 'FREE_TRACK')")
     fun getTotalTrackedSecondsForTask(taskId: Long): Flow<Int>
 
@@ -26,6 +29,9 @@ interface TimeSessionDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSession(session: TimeSessionEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSessions(sessions: List<TimeSessionEntity>)
 
     @Update
     suspend fun updateSession(session: TimeSessionEntity)

@@ -45,6 +45,9 @@ interface ProjectDao {
     @Query("SELECT * FROM project_headings WHERE projectId = :projectId ORDER BY sortOrder ASC, createdAt ASC")
     fun getHeadingsForProject(projectId: Long): Flow<List<ProjectHeadingEntity>>
 
+    @Query("SELECT * FROM project_headings WHERE id = :headingId")
+    suspend fun getHeadingById(headingId: Long): ProjectHeadingEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertHeading(heading: ProjectHeadingEntity): Long
 

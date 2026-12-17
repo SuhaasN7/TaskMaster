@@ -32,6 +32,7 @@ import com.suhaas.taskmaster.domain.model.Task
 import com.suhaas.taskmaster.domain.model.TaskStatus
 import com.suhaas.taskmaster.ui.components.AnimatedIconButton
 import com.suhaas.taskmaster.ui.components.SwipeableTaskRow
+import com.suhaas.taskmaster.ui.theme.PriorityHighColor
 import com.suhaas.taskmaster.ui.theme.TaskMasterMotion
 import com.suhaas.taskmaster.ui.theme.Things3AnytimeTeal
 import com.suhaas.taskmaster.ui.theme.Things3Blue
@@ -172,6 +173,7 @@ fun AreaScreen(
     }
 
     var showCreateProjectDialog by remember { mutableStateOf(false) }
+    var showDeleteAreaDialog by remember { mutableStateOf(false) }
 
     TaskListScreen(
         title = area?.title ?: "Area",
@@ -193,10 +195,7 @@ fun AreaScreen(
         extraTopBarActions = {
             if (area != null) {
                 AnimatedIconButton(
-                    onClick = {
-                        viewModel.deleteArea(area)
-                        onNavigateInbox()
-                    }
+                    onClick = { showDeleteAreaDialog = true }
                 ) {
                     Icon(Icons.Default.Delete, contentDescription = "Delete area")
                 }
@@ -262,6 +261,19 @@ fun AreaScreen(
             }
         )
     }
+
+    if (showDeleteAreaDialog && area != null) {
+        ConfirmDeleteDialog(
+            title = "Delete \"${area.title}\"?",
+            message = "This area will be permanently removed. Any projects and to-dos inside it will remain unassigned.",
+            onDismiss = { showDeleteAreaDialog = false },
+            onConfirm = {
+                showDeleteAreaDialog = false
+                viewModel.deleteArea(area)
+                onNavigateInbox()
+            }
+        )
+    }
 }
 
 @Composable
@@ -293,6 +305,7 @@ fun ProjectScreen(
     }
     var isDeletingProject by remember(project?.id) { mutableStateOf(false) }
     var showCreateHeadingDialog by remember { mutableStateOf(false) }
+    var showDeleteProjectDialog by remember { mutableStateOf(false) }
 
     fun flushProjectNotesIfNeeded() {
         if (isDeletingProject) return
@@ -331,6 +344,7 @@ fun ProjectScreen(
         defaultAreaId = project?.areaId,
         defaultProjectId = projectId,
         showBelongsToBadge = false,
+        showListWhenEmpty = headings.isNotEmpty(),
         onMenuClick = onMenuClick,
         onTaskClick = onOpenTask,
         onToggleComplete = viewModel::toggleComplete,
@@ -353,11 +367,7 @@ fun ProjectScreen(
                     )
                 }
                 AnimatedIconButton(
-                    onClick = {
-                        isDeletingProject = true
-                        viewModel.deleteProject(project)
-                        onNavigateInbox()
-                    }
+                    onClick = { showDeleteProjectDialog = true }
                 ) {
                     Icon(Icons.Default.Delete, contentDescription = "Delete project")
                 }
@@ -498,6 +508,20 @@ fun ProjectScreen(
             }
         )
     }
+
+    if (showDeleteProjectDialog && project != null) {
+        ConfirmDeleteDialog(
+            title = "Delete \"${project.title}\"?",
+            message = "This project and its headings will be permanently removed. Its to-dos will remain available without a project.",
+            onDismiss = { showDeleteProjectDialog = false },
+            onConfirm = {
+                showDeleteProjectDialog = false
+                isDeletingProject = true
+                viewModel.deleteProject(project)
+                onNavigateInbox()
+            }
+        )
+    }
 }
 
 @Composable
@@ -600,6 +624,33 @@ fun CreateNamedEntityDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun ConfirmDeleteDialog(
+    title: String,
+    message: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(message) },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                colors = ButtonDefaults.textButtonColors(contentColor = PriorityHighColor)
+            ) {
+                Text("Delete")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
         }
     )
 }

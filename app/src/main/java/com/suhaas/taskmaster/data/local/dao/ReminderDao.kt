@@ -15,6 +15,12 @@ interface ReminderDao {
     @Query("SELECT * FROM reminders WHERE taskId = :taskId ORDER BY triggerAtMillis ASC")
     fun getRemindersForTask(taskId: Long): Flow<List<ReminderEntity>>
 
+    @Query("SELECT * FROM reminders WHERE id = :reminderId")
+    suspend fun getReminderById(reminderId: Long): ReminderEntity?
+
+    @Query("SELECT * FROM reminders WHERE isEnabled = 1 AND isTriggered = 0 AND triggerAtMillis > :nowMillis ORDER BY triggerAtMillis ASC")
+    suspend fun getActiveFutureReminders(nowMillis: Long): List<ReminderEntity>
+
     @Query("SELECT * FROM reminders WHERE isEnabled = 1 AND isTriggered = 0 AND triggerAtMillis <= :nowMillis ORDER BY triggerAtMillis ASC")
     suspend fun getDueReminders(nowMillis: Long): List<ReminderEntity>
 
@@ -23,6 +29,9 @@ interface ReminderDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertReminder(reminder: ReminderEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertReminders(reminders: List<ReminderEntity>)
 
     @Update
     suspend fun updateReminder(reminder: ReminderEntity)

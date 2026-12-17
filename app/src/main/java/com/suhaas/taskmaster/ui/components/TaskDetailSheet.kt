@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -929,10 +930,11 @@ fun TaskDetailSheet(
                 TextButton(
                     onClick = {
                         if (urlText.isNotBlank()) {
+                            val normalizedUrl = normalizeAttachmentUrl(urlText)
                             onAddAttachment(
                                 AttachmentType.LINK,
-                                urlText.trim(),
-                                labelText.ifBlank { urlText.trim() },
+                                normalizedUrl,
+                                labelText.trim().ifBlank { urlText.trim() },
                                 null,
                                 null
                             )
@@ -1036,14 +1038,36 @@ private fun queryAttachmentMetadata(context: Context, uri: Uri): AttachmentMetad
     return AttachmentMetadata(type = type, name = name, mimeType = mimeType, sizeBytes = size)
 }
 
+internal fun normalizeAttachmentUrl(rawUrl: String): String {
+    val trimmed = rawUrl.trim()
+    if (trimmed.isEmpty()) return ""
+    return if (SCHEME_REGEX.containsMatchIn(trimmed)) {
+        trimmed
+    } else {
+        "https://$trimmed"
+    }
+}
+
+private val SCHEME_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://")
+
 private fun openAttachmentUri(context: Context, uriString: String, mimeType: String?) {
+    val resolvedUriString = if (mimeType == null && !uriString.startsWith("content:") && !uriString.startsWith("file:")) {
+        normalizeAttachmentUrl(uriString)
+    } else {
+        uriString
+    }
+    val parsedUri = Uri.parse(resolvedUriString)
     val intent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(Uri.parse(uriString), mimeType)
+        if (mimeType != null) {
+            setDataAndType(parsedUri, mimeType)
+        } else {
+            data = parsedUri
+        }
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     try {
         context.startActivity(intent)
     } catch (_: Exception) {
-        // No handler installed on device for this URI/mimeType.
+        Toast.makeText(context, "Unable to open attachment", Toast.LENGTH_SHORT).show()
     }
 }
