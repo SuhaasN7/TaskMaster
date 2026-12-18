@@ -102,9 +102,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -120,6 +125,9 @@ import com.suhaas.taskmaster.domain.model.RecurrenceFrequency
 import com.suhaas.taskmaster.domain.model.RecurrenceMode
 import com.suhaas.taskmaster.domain.model.RecurrenceRule
 import com.suhaas.taskmaster.domain.model.ScheduleBucket
+import com.suhaas.taskmaster.domain.nlp.ParsedTaskInput
+import com.suhaas.taskmaster.domain.nlp.ParsedTokenKind
+import com.suhaas.taskmaster.domain.nlp.TaskNaturalLanguageParser
 import com.suhaas.taskmaster.ui.screens.formatEpochDay
 import com.suhaas.taskmaster.ui.screens.formatMillisDateTime
 import com.suhaas.taskmaster.ui.screens.formatTimeMinutes
@@ -193,6 +201,7 @@ fun AddTaskComposerOverlay(
     var newSubtaskInput by remember { mutableStateOf("") }
     var draftReminders by remember { mutableStateOf<List<DraftReminder>>(emptyList()) }
     var draftAttachments by remember { mutableStateOf<List<DraftAttachment>>(emptyList()) }
+    var nlpEnabled by remember { mutableStateOf(true) }
 
     var expandedRow by remember { mutableStateOf<DetailAccordionRow?>(null) }
     var showScheduleDatePicker by remember { mutableStateOf(false) }
@@ -206,6 +215,84 @@ fun AddTaskComposerOverlay(
         val pid = selectedProjectId
         if (pid != null) headingsProvider(pid) else flowOf(emptyList())
     }.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    val parsedInput = remember(titleText, nlpEnabled, areas, projects) {
+        if (nlpEnabled && titleText.isNotBlank()) {
+            TaskNaturalLanguageParser.parse(
+                input = titleText,
+                today = LocalDate.now(),
+                areas = areas,
+                projects = projects
+            )
+        } else {
+            null
+        }
+    }
+
+    fun resolveParsedReminder(
+        parsed: ParsedTaskInput,
+        resolvedDateEpochDay: Long?,
+        resolvedTimeMinutes: Int?
+    ): DraftReminder? {
+        val nowMillis = System.currentTimeMillis()
+        parsed.reminderRelativeFromNowMinutes?.let { mins ->
+            return DraftReminder(
+                triggerAtMillis = nowMillis + mins * 60_000L,
+                offsetMinutesBefore = null
+            )
+        }
+        parsed.reminderOffsetMinutesBefore?.let { offsetMins ->
+            val baseDate = resolvedDateEpochDay?.let { LocalDate.ofEpochDay(it) } ?: LocalDate.now()
+            val baseTime = resolvedTimeMinutes?.let {
+                LocalTime.of((it / 60).coerceIn(0, 23), (it % 60).coerceIn(0, 59))
+            } ?: LocalTime.of(9, 0)
+            val triggerMillis = LocalDateTime.of(baseDate, baseTime)
+                .minusMinutes(offsetMins.toLong())
+                .atZone(ZoneId.systemDefault())
+                .toInstant()
+                .toEpochMilli()
+            return DraftReminder(
+                triggerAtMillis = triggerMillis,
+                offsetMinutesBefore = offsetMins
+            )
+        }
+        return null
+    }
+
+    fun applyParsedToManualDraft() {
+        val parsed = parsedInput ?: return
+        if (!parsed.hasMatches) return
+        titleText = parsed.cleanTitle
+        parsed.scheduleBucket?.let { selectedBucket = it }
+        parsed.scheduledDateEpochDay?.let { scheduledEpochDay = it }
+        parsed.scheduledTimeMinutes?.let { scheduledTimeMinutes = it }
+        parsed.deadlineEpochDay?.let { deadlineEpochDay = it }
+        parsed.priority?.let { selectedPriority = it }
+        if (parsed.projectId != null) {
+            selectedProjectId = parsed.projectId
+            selectedAreaId = parsed.areaId
+            selectedHeadingId = null
+            if (parsed.scheduleBucket == null && selectedBucket == ScheduleBucket.INBOX) {
+                selectedBucket = ScheduleBucket.ANYTIME
+            }
+        } else if (parsed.areaId != null) {
+            selectedAreaId = parsed.areaId
+            selectedProjectId = null
+            selectedHeadingId = null
+            if (parsed.scheduleBucket == null && selectedBucket == ScheduleBucket.INBOX) {
+                selectedBucket = ScheduleBucket.ANYTIME
+            }
+        }
+        parsed.recurrenceRule?.let { recurrenceRule = it }
+        resolveParsedReminder(
+            parsed = parsed,
+            resolvedDateEpochDay = parsed.scheduledDateEpochDay ?: scheduledEpochDay,
+            resolvedTimeMinutes = parsed.scheduledTimeMinutes ?: scheduledTimeMinutes
+        )?.let { rem ->
+            draftReminders = draftReminders + rem
+        }
+        nlpEnabled = false
+    }
 
     fun resetDraft() {
         titleText = ""
@@ -227,6 +314,7 @@ fun AddTaskComposerOverlay(
         newSubtaskInput = ""
         draftReminders = emptyList()
         draftAttachments = emptyList()
+        nlpEnabled = true
         expandedRow = null
     }
 
@@ -238,23 +326,46 @@ fun AddTaskComposerOverlay(
 
     fun commitSave() {
         if (titleText.isBlank()) return
+        val parsed = parsedInput?.takeIf { nlpEnabled && it.hasMatches }
+        val finalTitle = parsed?.cleanTitle ?: titleText.trim()
+        val finalBucket = parsed?.scheduleBucket ?: run {
+            val destAssigned = (parsed?.projectId ?: selectedProjectId) != null || (parsed?.areaId ?: selectedAreaId) != null
+            if (destAssigned && selectedBucket == ScheduleBucket.INBOX) ScheduleBucket.ANYTIME else selectedBucket
+        }
+        val finalScheduledDay = parsed?.scheduledDateEpochDay ?: scheduledEpochDay
+        val finalScheduledTime = parsed?.scheduledTimeMinutes ?: scheduledTimeMinutes
+        val finalDeadlineDay = parsed?.deadlineEpochDay ?: deadlineEpochDay
+        val finalPriority = parsed?.priority ?: selectedPriority
+        val finalProjectId = parsed?.projectId ?: if (parsed?.areaId != null) null else selectedProjectId
+        val finalAreaId = when {
+            parsed?.projectId != null -> parsed.areaId
+            parsed?.areaId != null -> parsed.areaId
+            else -> selectedAreaId
+        }
+        val finalHeadingId = if (finalProjectId == selectedProjectId) selectedHeadingId else null
+        val finalRecurrence = parsed?.recurrenceRule ?: recurrenceRule
+        val parsedReminder = parsed?.let {
+            resolveParsedReminder(it, finalScheduledDay, finalScheduledTime)
+        }
+        val finalReminders = if (parsedReminder != null) draftReminders + parsedReminder else draftReminders
+
         val pendingSubtask = newSubtaskInput.trim()
         val finalSubtasks = if (pendingSubtask.isNotEmpty()) draftSubtasks + pendingSubtask else draftSubtasks
         onSaveDraft(
             NewTaskDraft(
-                title = titleText.trim(),
+                title = finalTitle,
                 notes = notesText.trim(),
-                priority = selectedPriority,
-                scheduleBucket = selectedBucket,
-                scheduledDateEpochDay = scheduledEpochDay,
-                scheduledTimeMinutes = scheduledTimeMinutes,
-                deadlineEpochDay = deadlineEpochDay,
-                areaId = selectedAreaId,
-                projectId = selectedProjectId,
-                headingId = selectedHeadingId,
-                recurrenceRule = recurrenceRule,
+                priority = finalPriority,
+                scheduleBucket = finalBucket,
+                scheduledDateEpochDay = finalScheduledDay,
+                scheduledTimeMinutes = finalScheduledTime,
+                deadlineEpochDay = finalDeadlineDay,
+                areaId = finalAreaId,
+                projectId = finalProjectId,
+                headingId = finalHeadingId,
+                recurrenceRule = finalRecurrence,
                 subtasks = finalSubtasks,
-                reminders = draftReminders,
+                reminders = finalReminders,
                 attachments = draftAttachments
             )
         )
@@ -321,6 +432,28 @@ fun AddTaskComposerOverlay(
         }
     }
 
+    val effectiveBucket = parsedInput?.scheduleBucket ?: selectedBucket
+    val effectiveScheduledEpochDay = parsedInput?.scheduledDateEpochDay ?: scheduledEpochDay
+    val effectivePriority = parsedInput?.priority ?: selectedPriority
+
+    val nlpSummaryText = remember(parsedInput) {
+        val p = parsedInput?.takeIf { it.hasMatches } ?: return@remember ""
+        buildList {
+            p.scheduledDateEpochDay?.let { add(formatEpochDay(it)) }
+                ?: p.scheduleBucket?.let { add(it.displayLabel()) }
+            p.scheduledTimeMinutes?.let { add(formatTimeMinutes(it)) }
+            p.deadlineEpochDay?.let { add("Due ${formatEpochDay(it)}") }
+            p.recurrenceRule?.takeIf { it.isRecurring }?.let { rule ->
+                val freq = rule.frequency?.name?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "Repeats"
+                add(if (rule.interval == 1) freq else "Every ${rule.interval} ${intervalUnit(rule.frequency, rule.interval)}")
+            }
+            p.priority?.let { add("${it.label} priority") }
+            p.matchedDestinationName?.let { add(it) }
+            p.reminderOffsetMinutesBefore?.let { add("Remind ${it}m before") }
+            p.reminderRelativeFromNowMinutes?.let { add("Remind in ${it}m") }
+        }.joinToString(" · ")
+    }
+
     val extraSummaryText = remember(
         selectedPriority,
         selectedAreaId,
@@ -343,6 +476,44 @@ fun AddTaskComposerOverlay(
             if (draftReminders.isNotEmpty()) add("${draftReminders.size} reminder${if (draftReminders.size > 1) "s" else ""}")
             if (draftAttachments.isNotEmpty()) add("${draftAttachments.size} attachment${if (draftAttachments.size > 1) "s" else ""}")
         }.joinToString(" · ")
+    }
+
+    val primaryHighlightColor = MaterialTheme.colorScheme.primary
+    val nlpVisualTransformation = remember(parsedInput, primaryHighlightColor) {
+        val spans = parsedInput?.spans.orEmpty()
+        if (spans.isEmpty()) {
+            VisualTransformation.None
+        } else {
+            VisualTransformation { text ->
+                val highlighted = buildAnnotatedString {
+                    append(text.text)
+                    spans.forEach { span ->
+                        val start = span.range.first.coerceIn(0, text.text.length)
+                        val endExclusive = (span.range.last + 1).coerceIn(start, text.text.length)
+                        if (endExclusive > start) {
+                            val color = when (span.kind) {
+                                ParsedTokenKind.SCHEDULE -> primaryHighlightColor
+                                ParsedTokenKind.DEADLINE -> Things3DeadlineRed
+                                ParsedTokenKind.RECURRENCE -> Things3EveningIndigo
+                                ParsedTokenKind.PRIORITY -> Things3DeadlineRed
+                                ParsedTokenKind.DESTINATION -> Things3AnytimeTeal
+                                ParsedTokenKind.REMINDER -> Things3SomedayAmber
+                            }
+                            addStyle(
+                                style = SpanStyle(
+                                    color = color,
+                                    background = color.copy(alpha = 0.14f),
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                start = start,
+                                end = endExclusive
+                            )
+                        }
+                    }
+                }
+                TransformedText(highlighted, OffsetMapping.Identity)
+            }
+        }
     }
 
     val scrimAlpha by animateFloatAsState(
@@ -381,7 +552,8 @@ fun AddTaskComposerOverlay(
             )
         }
 
-        val desiredMiniHeight = if (extraSummaryText.isNotEmpty()) 212.dp else 188.dp
+        val hasMiniSummaryRow = nlpSummaryText.isNotEmpty() || extraSummaryText.isNotEmpty()
+        val desiredMiniHeight = if (hasMiniSummaryRow) 216.dp else 188.dp
         val maxSafeMiniHeight = (maxHeight - imeBottom - statusTop - 28.dp).coerceAtLeast(164.dp)
         val resolvedMiniHeight = desiredMiniHeight.coerceAtMost(maxSafeMiniHeight)
 
@@ -582,10 +754,10 @@ fun AddTaskComposerOverlay(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 val ringColor by animateColorAsState(
-                                    targetValue = if (selectedPriority == Priority.NONE) {
+                                    targetValue = if (effectivePriority == Priority.NONE) {
                                         MaterialTheme.colorScheme.primary
                                     } else {
-                                        selectedPriority.displayColor()
+                                        effectivePriority.displayColor()
                                     },
                                     animationSpec = TaskMasterMotion.emphasizedTween(180),
                                     label = "composerRingColor"
@@ -612,6 +784,7 @@ fun AddTaskComposerOverlay(
                                             color = MaterialTheme.colorScheme.onSurface
                                         ),
                                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                        visualTransformation = if (stage == ComposerStage.MINI) nlpVisualTransformation else VisualTransformation.None,
                                         singleLine = true,
                                         keyboardOptions = KeyboardOptions(
                                             capitalization = KeyboardCapitalization.Sentences,
@@ -631,9 +804,10 @@ fun AddTaskComposerOverlay(
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 CurrentBucketPill(
-                                    bucket = selectedBucket,
-                                    scheduledEpochDay = scheduledEpochDay,
+                                    bucket = effectiveBucket,
+                                    scheduledEpochDay = effectiveScheduledEpochDay,
                                     onClick = {
+                                        applyParsedToManualDraft()
                                         expandedRow = DetailAccordionRow.WHEN
                                         if (stage == ComposerStage.MINI) {
                                             onStageChange(ComposerStage.FULL)
@@ -670,7 +844,33 @@ fun AddTaskComposerOverlay(
                                 )
                             }
 
-                            if (stage == ComposerStage.MINI && extraSummaryText.isNotEmpty()) {
+                            if (stage == ComposerStage.MINI && nlpSummaryText.isNotEmpty()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 32.dp, top = 2.dp)
+                                ) {
+                                    Text(
+                                        text = nlpSummaryText,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "Keep text",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .clickable { nlpEnabled = false }
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            } else if (stage == ComposerStage.MINI && extraSummaryText.isNotEmpty()) {
                                 Text(
                                     text = extraSummaryText,
                                     style = MaterialTheme.typography.labelMedium,
@@ -1281,7 +1481,10 @@ fun AddTaskComposerOverlay(
                                             .clickable(
                                                 interactionSource = detailsInteraction,
                                                 indication = null,
-                                                onClick = { onStageChange(ComposerStage.FULL) }
+                                                onClick = {
+                                                    applyParsedToManualDraft()
+                                                    onStageChange(ComposerStage.FULL)
+                                                }
                                             )
                                     ) {
                                         Row(
