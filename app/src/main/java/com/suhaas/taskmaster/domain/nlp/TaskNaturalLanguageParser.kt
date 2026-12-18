@@ -60,9 +60,9 @@ data class ParsedTaskInput(
  */
 object TaskNaturalLanguageParser {
 
-    private val PRIORITY_HIGH_REGEX = Regex("""(?i)(?:(?<!\S)!!!(?!\S)|(?<!\S)!high\b|\bp1\b)""")
-    private val PRIORITY_MEDIUM_REGEX = Regex("""(?i)(?:(?<!\S)!!(?!\S)|(?<!\S)!med(?:ium)?\b|\bp2\b)""")
-    private val PRIORITY_LOW_REGEX = Regex("""(?i)(?:(?<!\S)!low\b|\bp3\b)""")
+    private val PRIORITY_HIGH_REGEX = Regex("""(?i)(?:(?<!\S)!!!(?!\S)|(?<!\S)!high\b|\bp1\b|\bhigh\s+priority\b)""")
+    private val PRIORITY_MEDIUM_REGEX = Regex("""(?i)(?:(?<!\S)!!(?!\S)|(?<!\S)!med(?:ium)?\b|\bp2\b|\bmed(?:ium)?\s+priority\b)""")
+    private val PRIORITY_LOW_REGEX = Regex("""(?i)(?:(?<!\S)!low\b|\bp3\b|\blow\s+priority\b)""")
 
     private val REMIND_BEFORE_REGEX = Regex(
         """(?i)\bremind(?:\s+me)?\s+(\d+)\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours)\s+before\b"""

@@ -1,3 +1,7 @@
 <resources>
     <string name="app_name">TaskMaster</string>
+    <string name="widget_today_label">Today Checklist</string>
+    <string name="widget_today_description">View and complete today\'s tasks right from your home screen</string>
+    <string name="widget_stats_label">Daily Focus &amp; Streak</string>
+    <string name="widget_stats_description">Glanceable completed tasks, daily streak, and focus time</string>
 </resources>

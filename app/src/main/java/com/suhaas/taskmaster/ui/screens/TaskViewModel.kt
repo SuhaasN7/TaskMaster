@@ -26,6 +26,8 @@ import com.suhaas.taskmaster.domain.model.TimeTrackingMode
 import com.suhaas.taskmaster.domain.time.ClockProvider
 import com.suhaas.taskmaster.notification.FocusTimerController
 import com.suhaas.taskmaster.notification.ReminderScheduler
+import com.suhaas.taskmaster.widget.NoOpWidgetUpdater
+import com.suhaas.taskmaster.widget.WidgetUpdater
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -58,7 +60,8 @@ class TaskViewModel @Inject constructor(
     private val reminderScheduler: ReminderScheduler,
     private val focusTimerController: FocusTimerController,
     private val clockProvider: ClockProvider,
-    private val feedbackManager: FeedbackManager = NoOpFeedbackManager
+    private val feedbackManager: FeedbackManager = NoOpFeedbackManager,
+    private val widgetUpdater: WidgetUpdater = NoOpWidgetUpdater
 ) : ViewModel() {
 
     private val _currentEpochDay = MutableStateFlow(clockProvider.today().toEpochDay())
@@ -225,6 +228,7 @@ class TaskViewModel @Inject constructor(
                         )
                         feedbackManager.playCue(SoundCue.POMODORO_COMPLETE)
                         focusTimerController.syncSession(null, null)
+                        widgetUpdater.refreshAllWidgets()
                         return@collectLatest
                     }
 
@@ -251,6 +255,7 @@ class TaskViewModel @Inject constructor(
                                         )
                                     )
                                     feedbackManager.playCue(SoundCue.POMODORO_COMPLETE)
+                                    widgetUpdater.refreshAllWidgets()
                                     break
                                 }
                             }
@@ -282,6 +287,7 @@ class TaskViewModel @Inject constructor(
         val todayEpoch = clockProvider.today().toEpochDay()
         if (_currentEpochDay.value != todayEpoch) {
             _currentEpochDay.value = todayEpoch
+            widgetUpdater.refreshAllWidgets()
         }
         val active = activeTimeSession.value
         if (active != null && active.status == TimeSessionStatus.RUNNING) {
@@ -336,6 +342,7 @@ class TaskViewModel @Inject constructor(
                 recurrenceRule = recurrenceRule
             )
             feedbackManager.playCue(SoundCue.TASK_SAVED)
+            widgetUpdater.refreshAllWidgets()
         }
     }
 
@@ -355,6 +362,7 @@ class TaskViewModel @Inject constructor(
                     )
                 }
             feedbackManager.playCue(SoundCue.TASK_SAVED)
+            widgetUpdater.refreshAllWidgets()
         }
     }
 
@@ -366,6 +374,7 @@ class TaskViewModel @Inject constructor(
             } else {
                 cancelTaskReminders(task)
             }
+            widgetUpdater.refreshAllWidgets()
         }
     }
 
@@ -380,6 +389,7 @@ class TaskViewModel @Inject constructor(
                 rescheduleFutureReminders(task)
                 feedbackManager.performLightTickHaptic()
             }
+            widgetUpdater.refreshAllWidgets()
         }
     }
 
@@ -397,6 +407,7 @@ class TaskViewModel @Inject constructor(
             } else {
                 rescheduleFutureReminders(updated)
             }
+            widgetUpdater.refreshAllWidgets()
         }
     }
 
@@ -406,6 +417,7 @@ class TaskViewModel @Inject constructor(
             repository.softDeleteTask(task, deletedAtMillis = clockProvider.nowMillis())
             feedbackManager.playCue(SoundCue.SWIPE_DELETE)
             _deletedTaskEvents.tryEmit(task)
+            widgetUpdater.refreshAllWidgets()
         }
     }
 
@@ -416,6 +428,7 @@ class TaskViewModel @Inject constructor(
                 rescheduleFutureReminders(task)
             }
             feedbackManager.performLightTickHaptic()
+            widgetUpdater.refreshAllWidgets()
         }
     }
 
@@ -440,6 +453,7 @@ class TaskViewModel @Inject constructor(
         viewModelScope.launch {
             repository.bulkMoveToToday(selectedTasks, todayEpochDay = clockProvider.today().toEpochDay())
             feedbackManager.playCue(SoundCue.TASK_SAVED)
+            widgetUpdater.refreshAllWidgets()
         }
     }
 
@@ -448,6 +462,7 @@ class TaskViewModel @Inject constructor(
         viewModelScope.launch {
             repository.bulkAssignAreaProject(selectedTasks, areaId = areaId, projectId = projectId)
             feedbackManager.playCue(SoundCue.TASK_SAVED)
+            widgetUpdater.refreshAllWidgets()
         }
     }
 
@@ -456,6 +471,7 @@ class TaskViewModel @Inject constructor(
         viewModelScope.launch {
             repository.bulkSetPriority(selectedTasks, priority = priority)
             feedbackManager.playCue(SoundCue.TASK_SAVED)
+            widgetUpdater.refreshAllWidgets()
         }
     }
 
@@ -469,6 +485,7 @@ class TaskViewModel @Inject constructor(
             )
             feedbackManager.playCue(SoundCue.SWIPE_DELETE)
             _deletedBatchEvents.tryEmit(selectedTasks)
+            widgetUpdater.refreshAllWidgets()
         }
     }
 
@@ -478,6 +495,7 @@ class TaskViewModel @Inject constructor(
             repository.restoreTasks(selectedTasks.map { it.id })
             selectedTasks.filter { it.status == TaskStatus.OPEN }.forEach { rescheduleFutureReminders(it) }
             feedbackManager.performLightTickHaptic()
+            widgetUpdater.refreshAllWidgets()
         }
     }
 
@@ -541,7 +559,10 @@ class TaskViewModel @Inject constructor(
     }
 
     fun reorderTasks(orderedTasks: List<Task>) {
-        viewModelScope.launch { repository.reorderTasks(orderedTasks) }
+        viewModelScope.launch {
+            repository.reorderTasks(orderedTasks)
+            widgetUpdater.refreshAllWidgets()
+        }
     }
 
     fun reorderSubtasks(orderedSubtasks: List<Subtask>) {
@@ -763,6 +784,7 @@ class TaskViewModel @Inject constructor(
                     endedAtMillis = now
                 )
             )
+            widgetUpdater.refreshAllWidgets()
         }
     }
 

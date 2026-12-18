@@ -1,6 +1,7 @@
 package com.suhaas.taskmaster
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
@@ -17,6 +18,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -25,7 +27,9 @@ import com.suhaas.taskmaster.audio.LocalFeedbackManager
 import com.suhaas.taskmaster.data.preferences.AppPreferencesRepository
 import com.suhaas.taskmaster.domain.model.AppThemeMode
 import com.suhaas.taskmaster.ui.navigation.AppNavigation
+import com.suhaas.taskmaster.ui.navigation.WidgetLaunchRequest
 import com.suhaas.taskmaster.ui.theme.TaskMasterTheme
+import com.suhaas.taskmaster.widget.WidgetLaunchContract
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -38,6 +42,8 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var feedbackManager: FeedbackManager
 
+    private val pendingWidgetLaunch = mutableStateOf<WidgetLaunchRequest?>(null)
+
     private val requestNotificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { _ -> }
@@ -45,6 +51,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        handleWidgetIntent(intent)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
@@ -88,10 +95,27 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.background
                     ) {
-                        AppNavigation()
+                        AppNavigation(
+                            widgetLaunchRequest = pendingWidgetLaunch.value,
+                            onConsumeWidgetLaunchRequest = { pendingWidgetLaunch.value = null }
+                        )
                     }
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleWidgetIntent(intent)
+    }
+
+    private fun handleWidgetIntent(intent: Intent?) {
+        val action = intent?.getStringExtra(WidgetLaunchContract.EXTRA_WIDGET_ACTION) ?: return
+        val taskId = intent.getLongExtra(WidgetLaunchContract.EXTRA_OPEN_TASK_ID, -1L).takeIf { it > 0L }
+        pendingWidgetLaunch.value = WidgetLaunchRequest(action = action, taskId = taskId)
+        intent.removeExtra(WidgetLaunchContract.EXTRA_WIDGET_ACTION)
+        intent.removeExtra(WidgetLaunchContract.EXTRA_OPEN_TASK_ID)
     }
 }

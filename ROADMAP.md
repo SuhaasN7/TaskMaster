@@ -1,9 +1,9 @@
 # TaskMaster — Project Handoff & v2 Roadmap
 
-## 1. Current Baseline (Phase 1 Complete on `origin/master`)
-- **Stack**: Kotlin 2.1, Jetpack Compose + Material 3, Room (schema `v7`, exported `3.json`–`7.json`), Hilt 2.55, `minSdk = 26`, `targetSdk/compileSdk = 35`.
+## 1. Current Baseline (Phase 2 Complete on `origin/master`)
+- **Stack**: Kotlin 2.1, Jetpack Compose + Material 3, Jetpack Glance 1.1.1, Room (schema `v7`, exported `3.json`–`7.json`), Hilt 2.55, `minSdk = 26`, `targetSdk/compileSdk = 35`.
 - **Package**: `com.suhaas.taskmaster` (100% offline-first Things 3–inspired Android task manager & focus timer).
-- **Tests**: 42 / 42 unit tests passing.
+- **Tests**: 46 / 46 unit tests passing.
 - **Completed Core & Polish**:
   - 3-stage FAB → keyboard-synced Mini Floating Card → Full Task Details (unified for New & Edit).
   - Offline pure-Kotlin NLP quick-add parser (`TaskNaturalLanguageParser`).
@@ -37,10 +37,10 @@
 2. **Bulk Multi-Select**: Entry via top-bar `⋯` menu; batch Move to Today, Assign Area/Project, Set Priority, or Delete (with Undo).
 3. **Recently Deleted (Trash)**: 30-day soft-delete recovery (Room `v7`), sidebar entry right below Logbook, one-tap Restore, Delete Forever, and Empty Trash.
 
-### Phase 2 — Capture From Anywhere
-4. **Home Screen Widgets (Jetpack Glance)**: Interactive **Today** checklist widget (+ quick add) and compact **Daily Stats / Streak** widget.
-5. **Share-to-TaskMaster**: Android `ACTION_SEND` share sheet receiver (pre-fills composer; URLs auto-attach).
-6. **Voice-to-Task**: Mic button in mini composer piping Android speech-to-text straight into `TaskNaturalLanguageParser`.
+### Phase 2 — Capture From Anywhere ✅ (Completed)
+4. **Home Screen Widgets (Jetpack Glance)** ✅: Interactive **Today Checklist** widget (live checkboxes, Quick `+` deep link to Mini Composer, task tap to details) and compact **Daily Focus & Streak** widget, auto-synced on every task/timer change.
+5. **Share-to-TaskMaster** *(Deferred / Optional)*: Intentionally kept out of system Share sheet for now; can be added anytime if needed.
+6. **Voice-to-Task** ✅: Crisp Mic button in Mini Floating Composer launching Android's built-in speech recognizer (`RecognizerIntent`, zero extra permissions) straight into `TaskNaturalLanguageParser` (with spoken priority support like `"high priority"`).
 
 ### Phase 3 — Organization & Daily Ritual
 7. **Tags (`@5min`, `@errands`, `@waiting`)**: Multi-tag support per task, `@tag` NLP parsing, tag filtering in lists & Search.

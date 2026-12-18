@@ -12,6 +12,7 @@ import com.suhaas.taskmaster.MainActivity
 import com.suhaas.taskmaster.R
 import com.suhaas.taskmaster.data.repository.TaskRepository
 import com.suhaas.taskmaster.domain.model.TaskStatus
+import com.suhaas.taskmaster.widget.WidgetUpdater
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,9 @@ class ReminderReceiver : BroadcastReceiver() {
 
     @Inject
     lateinit var reminderScheduler: ReminderScheduler
+
+    @Inject
+    lateinit var widgetUpdater: WidgetUpdater
 
     override fun onReceive(context: Context, intent: Intent) {
         val reminderId = intent.getLongExtra(EXTRA_REMINDER_ID, 0L)
@@ -100,6 +104,7 @@ class ReminderReceiver : BroadcastReceiver() {
             if (task != null && task.status == TaskStatus.OPEN && !task.isDeleted) {
                 repository.toggleComplete(task)
                 task.reminders.forEach { rem -> reminderScheduler.cancelReminder(rem.id) }
+                widgetUpdater.refreshAllWidgets()
             }
         }
         NotificationManagerCompat.from(context).cancel(reminderId.toInt())

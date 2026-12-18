@@ -85,8 +85,15 @@ import com.suhaas.taskmaster.ui.theme.Things3LogbookGreen
 import com.suhaas.taskmaster.ui.theme.Things3SomedayAmber
 import com.suhaas.taskmaster.ui.theme.Things3TextSecondary
 import com.suhaas.taskmaster.ui.theme.Things3TodayYellow
+import com.suhaas.taskmaster.widget.WidgetLaunchContract
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+
+data class WidgetLaunchRequest(
+    val action: String,
+    val taskId: Long? = null,
+    val nonce: Long = System.nanoTime()
+)
 
 object Routes {
     const val INBOX = "inbox"
@@ -124,6 +131,8 @@ private fun routeOrder(route: String?): Int =
 
 @Composable
 fun AppNavigation(
+    widgetLaunchRequest: WidgetLaunchRequest? = null,
+    onConsumeWidgetLaunchRequest: () -> Unit = {},
     viewModel: TaskViewModel = hiltViewModel()
 ) {
     val navController = rememberNavController()
@@ -195,6 +204,7 @@ fun AppNavigation(
     val dailyStats by viewModel.dailyFocusStats.collectAsStateWithLifecycle()
 
     var selectedTaskId by remember { mutableStateOf<Long?>(null) }
+    var quickAddTodayNonce by remember { mutableStateOf<Long?>(null) }
     var showTimerSheet by remember { mutableStateOf(false) }
     var showSearchOverlay by remember { mutableStateOf(false) }
     var showSettingsOverlay by remember { mutableStateOf(false) }
@@ -230,6 +240,31 @@ fun AppNavigation(
             launchSingleTop = true
         }
         scope.launch { drawerState.close() }
+    }
+
+    LaunchedEffect(widgetLaunchRequest) {
+        val req = widgetLaunchRequest ?: return@LaunchedEffect
+        showSearchOverlay = false
+        showSettingsOverlay = false
+        showTimerSheet = false
+        when (req.action) {
+            WidgetLaunchContract.ACTION_QUICK_ADD_TODAY -> {
+                selectedTaskId = null
+                navigateToRoute(Routes.TODAY)
+                quickAddTodayNonce = req.nonce
+            }
+            WidgetLaunchContract.ACTION_OPEN_TODAY -> {
+                navigateToRoute(Routes.TODAY)
+                if (req.taskId != null) {
+                    selectedTaskId = req.taskId
+                }
+            }
+            WidgetLaunchContract.ACTION_OPEN_LOGBOOK -> {
+                selectedTaskId = null
+                navigateToRoute(Routes.LOGBOOK)
+            }
+        }
+        onConsumeWidgetLaunchRequest()
     }
 
     CompositionLocalProvider(
@@ -647,7 +682,15 @@ fun AppNavigation(
                         InboxScreen(openMenu, openTask, startTaskFocus, openTimer, viewModel)
                     }
                     composable(Routes.TODAY) {
-                        TodayScreen(openMenu, openTask, startTaskFocus, openTimer, viewModel)
+                        TodayScreen(
+                            onMenuClick = openMenu,
+                            onOpenTask = openTask,
+                            onStartTaskFocus = startTaskFocus,
+                            onOpenFocusTimer = openTimer,
+                            externalQuickAddNonce = quickAddTodayNonce,
+                            onConsumeExternalQuickAdd = { quickAddTodayNonce = null },
+                            viewModel = viewModel
+                        )
                     }
                     composable(Routes.UPCOMING) {
                         UpcomingScreen(openMenu, openTask, startTaskFocus, openTimer, viewModel)

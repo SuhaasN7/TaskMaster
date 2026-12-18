@@ -55,6 +55,8 @@ fun TodayScreen(
     onOpenTask: (Task) -> Unit,
     onStartTaskFocus: (Task) -> Unit,
     onOpenFocusTimer: () -> Unit,
+    externalQuickAddNonce: Long? = null,
+    onConsumeExternalQuickAdd: () -> Unit = {},
     viewModel: TaskViewModel = hiltViewModel()
 ) {
     val todayTasks by viewModel.todayTasks.collectAsStateWithLifecycle()
@@ -100,6 +102,8 @@ fun TodayScreen(
         onSetPriority = viewModel::setPriority,
         onStartTaskFocus = onStartTaskFocus,
         onOpenFocusTimer = onOpenFocusTimer,
+        externalQuickAddNonce = externalQuickAddNonce,
+        onConsumeExternalQuickAdd = onConsumeExternalQuickAdd,
         headerContent = {
             AnimatedVisibility(
                 visible = openCount == 0 && completedCount > 0,

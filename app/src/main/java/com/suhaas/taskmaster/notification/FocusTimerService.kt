@@ -23,6 +23,7 @@ import com.suhaas.taskmaster.domain.model.TimeSession
 import com.suhaas.taskmaster.domain.model.TimeSessionStatus
 import com.suhaas.taskmaster.domain.model.TimeTrackingMode
 import com.suhaas.taskmaster.domain.time.ClockProvider
+import com.suhaas.taskmaster.widget.WidgetUpdater
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +50,9 @@ class FocusTimerService : Service() {
 
     @Inject
     lateinit var feedbackManager: FeedbackManager
+
+    @Inject
+    lateinit var widgetUpdater: WidgetUpdater
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var completionJob: Job? = null
@@ -147,6 +151,7 @@ class FocusTimerService : Service() {
             )
         )
         feedbackManager.playCue(SoundCue.POMODORO_COMPLETE)
+        widgetUpdater.refreshAllWidgets()
         postCompletionAlert(session, taskTitle)
         stopForegroundAndSelf()
     }

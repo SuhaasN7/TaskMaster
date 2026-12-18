@@ -818,4 +818,20 @@ object TaskMasterIcons {
             }
         }
     }
+
+    val Mic: ImageVector by lazy {
+        icon("Mic") {
+            strokePath(width = 2.0f) {
+                roundedRect(9f, 3.5f, 15f, 13.5f, 3f)
+            }
+            strokePath(width = 2.0f) {
+                moveTo(6.2f, 11.2f)
+                arcTo(5.8f, 5.8f, 0f, false, false, 17.8f, 11.2f)
+                moveTo(12f, 17f)
+                lineTo(12f, 20.5f)
+                moveTo(9.2f, 20.5f)
+                lineTo(14.8f, 20.5f)
+            }
+        }
+    }
 }

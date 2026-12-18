@@ -123,6 +123,8 @@ fun TaskListScreen(
     allowAdd: Boolean = true,
     allowSelection: Boolean = true,
     showListWhenEmpty: Boolean = false,
+    externalQuickAddNonce: Long? = null,
+    onConsumeExternalQuickAdd: () -> Unit = {},
     extraOverflowMenuItems: @Composable ColumnScope.(dismiss: () -> Unit) -> Unit = {},
     headerContent: @Composable () -> Unit = {},
     sectionsProvider: ((filteredTasks: List<Task>) -> List<TaskListSection>)? = null,
@@ -192,6 +194,14 @@ fun TaskListScreen(
 
     BackHandler(enabled = isSelectionMode) {
         exitSelectionMode()
+    }
+
+    LaunchedEffect(externalQuickAddNonce) {
+        if (externalQuickAddNonce != null && allowAdd) {
+            exitSelectionMode()
+            composerStage = ComposerStage.MINI
+            onConsumeExternalQuickAdd()
+        }
     }
 
     val backgroundScale by animateFloatAsState(

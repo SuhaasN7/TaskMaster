@@ -26,6 +26,8 @@ import com.suhaas.taskmaster.domain.model.TimeFormatPreference
 import com.suhaas.taskmaster.domain.model.TimeSessionStatus
 import com.suhaas.taskmaster.domain.model.TimeTrackingMode
 import com.suhaas.taskmaster.notification.ReminderScheduler
+import com.suhaas.taskmaster.widget.NoOpWidgetUpdater
+import com.suhaas.taskmaster.widget.WidgetUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -49,7 +51,8 @@ class TaskMasterBackupManager @Inject constructor(
     private val backupDao: BackupDao,
     private val transactionRunner: DatabaseTransactionRunner,
     private val preferencesRepository: AppPreferencesRepository,
-    private val reminderScheduler: ReminderScheduler
+    private val reminderScheduler: ReminderScheduler,
+    private val widgetUpdater: WidgetUpdater = NoOpWidgetUpdater
 ) {
     suspend fun exportToJson(): Pair<String, BackupSummary> = withContext(Dispatchers.IO) {
         val areas = backupDao.getAllAreasOnce()
@@ -135,6 +138,7 @@ class TaskMasterBackupManager @Inject constructor(
         }
 
         restoredPrefs?.let { preferencesRepository.saveAll(it) }
+        widgetUpdater.refreshAllWidgets()
 
         // Reschedule active future reminders for open tasks
         val now = System.currentTimeMillis()

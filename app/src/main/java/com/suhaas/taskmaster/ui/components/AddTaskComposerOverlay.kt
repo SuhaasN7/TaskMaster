@@ -1,7 +1,10 @@
 package com.suhaas.taskmaster.ui.components
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.speech.RecognizerIntent
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -97,6 +100,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.suhaas.taskmaster.audio.LocalFeedbackManager
 import com.suhaas.taskmaster.domain.model.Area
 import com.suhaas.taskmaster.domain.model.AttachmentType
 import com.suhaas.taskmaster.domain.model.DraftAttachment
@@ -466,6 +470,40 @@ fun AddTaskComposerOverlay(
                 mimeType = meta.mimeType,
                 sizeBytes = meta.sizeBytes
             )
+        }
+    }
+
+    val feedbackManager = LocalFeedbackManager.current
+    val voiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+            if (!spoken.isNullOrEmpty()) {
+                titleText = mergeVoiceTranscript(titleText, spoken)
+                if (appPrefs.nlpEnabledByDefault) {
+                    nlpEnabled = true
+                }
+                feedbackManager.performLightTickHaptic()
+                runCatching { titleFocusRequester.requestFocus() }
+            }
+        }
+    }
+
+    fun launchVoiceInput() {
+        feedbackManager.performLightTickHaptic()
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, java.util.Locale.getDefault())
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak your task (e.g. Buy milk tomorrow 6pm)")
+        }
+        runCatching {
+            voiceLauncher.launch(intent)
+        }.onFailure {
+            Toast.makeText(context, "Voice input is not available on this device", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1804,38 +1842,67 @@ fun AddTaskComposerOverlay(
                                         .fillMaxWidth()
                                         .padding(horizontal = 14.dp, vertical = 10.dp)
                                 ) {
-                                    val detailsInteraction = remember { MutableInteractionSource() }
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.surfaceVariant,
-                                        shape = CircleShape,
-                                        modifier = Modifier
-                                            .pressScale(detailsInteraction, pressedScale = 0.94f)
-                                            .clip(CircleShape)
-                                            .clickable(
-                                                interactionSource = detailsInteraction,
-                                                indication = null,
-                                                onClick = {
-                                                    applyParsedToManualDraft()
-                                                    onStageChange(ComposerStage.FULL)
-                                                }
-                                            )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                        val detailsInteraction = remember { MutableInteractionSource() }
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surfaceVariant,
+                                            shape = CircleShape,
+                                            modifier = Modifier
+                                                .pressScale(detailsInteraction, pressedScale = 0.94f)
+                                                .clip(CircleShape)
+                                                .clickable(
+                                                    interactionSource = detailsInteraction,
+                                                    indication = null,
+                                                    onClick = {
+                                                        applyParsedToManualDraft()
+                                                        onStageChange(ComposerStage.FULL)
+                                                    }
+                                                )
                                         ) {
-                                            Icon(
-                                                imageVector = TaskMasterIcons.Add,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(
-                                                text = "Add details",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = TaskMasterIcons.Add,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(
+                                                    text = "Add details",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                        }
+
+                                        val micInteraction = remember { MutableInteractionSource() }
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surfaceVariant,
+                                            shape = CircleShape,
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .pressScale(micInteraction, pressedScale = 0.90f)
+                                                .clip(CircleShape)
+                                                .clickable(
+                                                    interactionSource = micInteraction,
+                                                    indication = null,
+                                                    onClick = { launchVoiceInput() }
+                                                )
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = TaskMasterIcons.Mic,
+                                                    contentDescription = "Voice to task",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
                                         }
                                     }
 
@@ -2139,4 +2206,16 @@ private fun CurrentBucketPill(
             )
         }
     }
+}
+
+internal fun mergeVoiceTranscript(existingTitle: String, transcript: String): String {
+    val cleaned = transcript.trim().replace(Regex("\\s+"), " ")
+    if (cleaned.isEmpty()) return existingTitle
+    val existing = existingTitle.trim()
+    if (existing.isEmpty()) {
+        return cleaned.replaceFirstChar { ch ->
+            if (ch.isLowerCase()) ch.titlecase() else ch.toString()
+        }
+    }
+    return "$existing $cleaned"
 }

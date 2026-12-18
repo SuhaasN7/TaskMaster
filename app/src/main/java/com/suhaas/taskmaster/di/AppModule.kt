@@ -8,6 +8,8 @@ import com.suhaas.taskmaster.notification.AlarmReminderScheduler
 import com.suhaas.taskmaster.notification.AndroidFocusTimerController
 import com.suhaas.taskmaster.notification.FocusTimerController
 import com.suhaas.taskmaster.notification.ReminderScheduler
+import com.suhaas.taskmaster.widget.AndroidWidgetUpdater
+import com.suhaas.taskmaster.widget.WidgetUpdater
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -33,4 +35,8 @@ abstract class AppModule {
     @Binds
     @Singleton
     abstract fun bindFeedbackManager(impl: AndroidFeedbackManager): FeedbackManager
+
+    @Binds
+    @Singleton
+    abstract fun bindWidgetUpdater(impl: AndroidWidgetUpdater): WidgetUpdater
 }
