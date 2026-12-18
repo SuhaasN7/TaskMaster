@@ -7,15 +7,15 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Archive
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -54,11 +54,12 @@ fun AnytimeScreen(
 
     TaskListScreen(
         title = "Anytime",
-        titleIcon = Icons.Default.Layers,
+        titleIcon = Icons.Rounded.Layers,
         titleIconTint = Things3AnytimeTeal,
         tasks = tasks,
         areas = areas,
         projects = projects,
+        headingsProvider = viewModel::headingsForProject,
         defaultBucket = ScheduleBucket.ANYTIME,
         onMenuClick = onMenuClick,
         onTaskClick = onOpenTask,
@@ -67,17 +68,7 @@ fun AnytimeScreen(
         onSetPriority = viewModel::setPriority,
         onStartTaskFocus = onStartTaskFocus,
         onOpenFocusTimer = onOpenFocusTimer,
-        onAddTask = { title, notes, scheduledEpochDay, priority, bucket, areaId, projectId ->
-            viewModel.addTask(
-                title = title,
-                notes = notes,
-                scheduledDateEpochDay = scheduledEpochDay,
-                priority = priority,
-                scheduleBucket = bucket,
-                areaId = areaId,
-                projectId = projectId
-            )
-        }
+        onAddTask = viewModel::addTaskDraft
     )
 }
 
@@ -95,11 +86,12 @@ fun SomedayScreen(
 
     TaskListScreen(
         title = "Someday",
-        titleIcon = Icons.Default.Archive,
+        titleIcon = Icons.Rounded.Archive,
         titleIconTint = Things3SomedayAmber,
         tasks = tasks,
         areas = areas,
         projects = projects,
+        headingsProvider = viewModel::headingsForProject,
         defaultBucket = ScheduleBucket.SOMEDAY,
         onMenuClick = onMenuClick,
         onTaskClick = onOpenTask,
@@ -108,17 +100,7 @@ fun SomedayScreen(
         onSetPriority = viewModel::setPriority,
         onStartTaskFocus = onStartTaskFocus,
         onOpenFocusTimer = onOpenFocusTimer,
-        onAddTask = { title, notes, scheduledEpochDay, priority, bucket, areaId, projectId ->
-            viewModel.addTask(
-                title = title,
-                notes = notes,
-                scheduledDateEpochDay = scheduledEpochDay,
-                priority = priority,
-                scheduleBucket = bucket,
-                areaId = areaId,
-                projectId = projectId
-            )
-        }
+        onAddTask = viewModel::addTaskDraft
     )
 }
 
@@ -134,7 +116,7 @@ fun LogbookScreen(
 
     TaskListScreen(
         title = "Logbook",
-        titleIcon = Icons.AutoMirrored.Filled.MenuBook,
+        titleIcon = Icons.AutoMirrored.Rounded.MenuBook,
         titleIconTint = Things3LogbookGreen,
         tasks = tasks,
         allowAdd = false,
@@ -145,7 +127,7 @@ fun LogbookScreen(
         onSetPriority = viewModel::setPriority,
         onStartTaskFocus = onStartTaskFocus,
         onOpenFocusTimer = onOpenFocusTimer,
-        onAddTask = { _, _, _, _, _, _, _ -> }
+        onAddTask = {}
     )
 }
 
@@ -177,11 +159,12 @@ fun AreaScreen(
 
     TaskListScreen(
         title = area?.title ?: "Area",
-        titleIcon = Icons.Default.Folder,
+        titleIcon = Icons.Rounded.Folder,
         titleIconTint = Things3AnytimeTeal,
         tasks = directTasks,
         areas = areas,
         projects = projects,
+        headingsProvider = viewModel::headingsForProject,
         defaultBucket = ScheduleBucket.ANYTIME,
         defaultAreaId = areaId,
         showBelongsToBadge = false,
@@ -197,7 +180,7 @@ fun AreaScreen(
                 AnimatedIconButton(
                     onClick = { showDeleteAreaDialog = true }
                 ) {
-                    Icon(Icons.Default.Delete, contentDescription = "Delete area")
+                    Icon(Icons.Rounded.Delete, contentDescription = "Delete area")
                 }
             }
         },
@@ -214,7 +197,7 @@ fun AreaScreen(
                         color = MaterialTheme.colorScheme.secondary
                     )
                     TextButton(onClick = { showCreateProjectDialog = true }) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("New Project")
                     }
@@ -237,15 +220,12 @@ fun AreaScreen(
                 }
             }
         },
-        onAddTask = { title, notes, scheduledEpochDay, priority, bucket, targetAreaId, targetProjectId ->
-            viewModel.addTask(
-                title = title,
-                notes = notes,
-                scheduledDateEpochDay = scheduledEpochDay,
-                priority = priority,
-                scheduleBucket = if (bucket == ScheduleBucket.INBOX) ScheduleBucket.ANYTIME else bucket,
-                areaId = targetAreaId ?: areaId,
-                projectId = targetProjectId
+        onAddTask = { draft ->
+            viewModel.addTaskDraft(
+                draft.copy(
+                    scheduleBucket = if (draft.scheduleBucket == ScheduleBucket.INBOX) ScheduleBucket.ANYTIME else draft.scheduleBucket,
+                    areaId = draft.areaId ?: areaId
+                )
             )
         }
     )
@@ -335,11 +315,12 @@ fun ProjectScreen(
 
     TaskListScreen(
         title = project?.title ?: "Project",
-        titleIcon = Icons.Default.ViewAgenda,
+        titleIcon = Icons.Rounded.ViewAgenda,
         titleIconTint = Things3Blue,
         tasks = projectTasks,
         areas = areas,
         projects = projects,
+        headingsProvider = viewModel::headingsForProject,
         defaultBucket = ScheduleBucket.ANYTIME,
         defaultAreaId = project?.areaId,
         defaultProjectId = projectId,
@@ -361,7 +342,7 @@ fun ProjectScreen(
                     }
                 ) {
                     Icon(
-                        imageVector = Icons.Default.CheckCircle,
+                        imageVector = Icons.Rounded.CheckCircle,
                         contentDescription = "Complete project",
                         tint = if (project.status == TaskStatus.COMPLETED) Things3LogbookGreen else MaterialTheme.colorScheme.secondary
                     )
@@ -369,7 +350,7 @@ fun ProjectScreen(
                 AnimatedIconButton(
                     onClick = { showDeleteProjectDialog = true }
                 ) {
-                    Icon(Icons.Default.Delete, contentDescription = "Delete project")
+                    Icon(Icons.Rounded.Delete, contentDescription = "Delete project")
                 }
             }
         },
@@ -392,7 +373,7 @@ fun ProjectScreen(
                             modifier = Modifier.weight(1f)
                         )
                         TextButton(onClick = { showCreateHeadingDialog = true }) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Heading")
                         }
@@ -454,7 +435,7 @@ fun ProjectScreen(
                             modifier = Modifier.size(28.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Close,
+                                imageVector = Icons.Rounded.Close,
                                 contentDescription = "Delete heading",
                                 modifier = Modifier.size(14.dp),
                                 tint = MaterialTheme.colorScheme.secondary
@@ -484,15 +465,13 @@ fun ProjectScreen(
                 }
             }
         },
-        onAddTask = { title, notes, scheduledEpochDay, priority, bucket, targetAreaId, targetProjectId ->
-            viewModel.addTask(
-                title = title,
-                notes = notes,
-                scheduledDateEpochDay = scheduledEpochDay,
-                priority = priority,
-                scheduleBucket = if (bucket == ScheduleBucket.INBOX) ScheduleBucket.ANYTIME else bucket,
-                areaId = targetAreaId ?: project?.areaId,
-                projectId = targetProjectId ?: projectId
+        onAddTask = { draft ->
+            viewModel.addTaskDraft(
+                draft.copy(
+                    scheduleBucket = if (draft.scheduleBucket == ScheduleBucket.INBOX) ScheduleBucket.ANYTIME else draft.scheduleBucket,
+                    areaId = draft.areaId ?: project?.areaId,
+                    projectId = draft.projectId ?: projectId
+                )
             )
         }
     )

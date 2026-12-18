@@ -21,22 +21,22 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AttachFile
-import androidx.compose.material.icons.filled.AudioFile
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Event
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -270,7 +270,7 @@ fun TaskDetailSheet(
                             modifier = Modifier.size(32.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Close,
+                                imageVector = Icons.Rounded.Close,
                                 contentDescription = "Remove subtask",
                                 modifier = Modifier.size(16.dp),
                                 tint = MaterialTheme.colorScheme.secondary
@@ -307,7 +307,7 @@ fun TaskDetailSheet(
                             }
                         }
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = "Add subtask")
+                        Icon(Icons.Rounded.Add, contentDescription = "Add subtask")
                     }
                 }
             }
@@ -354,7 +354,7 @@ fun TaskDetailSheet(
                             )
                         },
                         leadingIcon = {
-                            Icon(Icons.Default.DateRange, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.DateRange, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
                     )
                     AssistChip(
@@ -366,7 +366,7 @@ fun TaskDetailSheet(
                             )
                         },
                         leadingIcon = {
-                            Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
                     )
                     if (task.scheduledTimeMinutes != null) {
@@ -384,7 +384,7 @@ fun TaskDetailSheet(
                             )
                         },
                         leadingIcon = {
-                            Icon(Icons.Default.Event, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Event, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
                     )
                     if (task.deadlineEpochDay != null) {
@@ -413,7 +413,7 @@ fun TaskDetailSheet(
                         onClick = { showAreaProjectMenu = true },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(originText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -528,7 +528,7 @@ fun TaskDetailSheet(
                             },
                             label = { Text(label) },
                             leadingIcon = if (mode != RecurrenceMode.NONE) {
-                                { Icon(Icons.Default.Repeat, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                { Icon(Icons.Rounded.Repeat, contentDescription = null, modifier = Modifier.size(16.dp)) }
                             } else {
                                 null
                             }
@@ -667,7 +667,7 @@ fun TaskDetailSheet(
                             .padding(top = 6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.NotificationsActive,
+                            imageVector = Icons.Rounded.NotificationsActive,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
@@ -682,7 +682,7 @@ fun TaskDetailSheet(
                             onClick = { onDeleteReminder(reminder) },
                             modifier = Modifier.size(32.dp)
                         ) {
-                            Icon(Icons.Default.Close, contentDescription = "Remove reminder", modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Close, contentDescription = "Remove reminder", modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -694,14 +694,14 @@ fun TaskDetailSheet(
                     OutlinedButton(
                         onClick = { openDocumentLauncher.launch(arrayOf("*/*")) }
                     ) {
-                        Icon(Icons.Default.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Add File")
                     }
                     OutlinedButton(
                         onClick = { showLinkDialog = true }
                     ) {
-                        Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Add Link")
                     }
@@ -718,10 +718,10 @@ fun TaskDetailSheet(
                     ) {
                         Icon(
                             imageVector = when (attachment.type) {
-                                AttachmentType.IMAGE -> Icons.Default.Image
-                                AttachmentType.AUDIO -> Icons.Default.AudioFile
-                                AttachmentType.LINK -> Icons.Default.Link
-                                AttachmentType.FILE -> Icons.Default.AttachFile
+                                AttachmentType.IMAGE -> Icons.Rounded.Image
+                                AttachmentType.AUDIO -> Icons.Rounded.AudioFile
+                                AttachmentType.LINK -> Icons.Rounded.Link
+                                AttachmentType.FILE -> Icons.Rounded.AttachFile
                             },
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
@@ -739,7 +739,7 @@ fun TaskDetailSheet(
                             onClick = { onDeleteAttachment(attachment) },
                             modifier = Modifier.size(32.dp)
                         ) {
-                            Icon(Icons.Default.Close, contentDescription = "Delete attachment", modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Close, contentDescription = "Delete attachment", modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -753,7 +753,7 @@ fun TaskDetailSheet(
                         modifier = Modifier.padding(bottom = 6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Timer,
+                            imageVector = Icons.Rounded.Timer,
                             contentDescription = null,
                             tint = Things3AnytimeTeal,
                             modifier = Modifier.size(18.dp)
@@ -775,7 +775,7 @@ fun TaskDetailSheet(
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = Things3PomodoroCoral)
                     ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Pomodoro 25m")
                     }
@@ -785,7 +785,7 @@ fun TaskDetailSheet(
                             onStartTimer(TimeTrackingMode.STOPWATCH, PomodoroPhase.FREE_TRACK, null)
                         }
                     ) {
-                        Icon(Icons.Default.Timer, contentDescription = null, modifier = Modifier.size(16.dp), tint = Things3Blue)
+                        Icon(Icons.Rounded.Timer, contentDescription = null, modifier = Modifier.size(16.dp), tint = Things3Blue)
                         Spacer(Modifier.width(4.dp))
                         Text("Stopwatch")
                     }
@@ -805,7 +805,7 @@ fun TaskDetailSheet(
                         onCancelTask(merged)
                     }
                 ) {
-                    Icon(Icons.Default.Block, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.Block, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(if (task.status == TaskStatus.CANCELED) "Reopen" else "Cancel To-Do")
                 }
@@ -817,7 +817,7 @@ fun TaskDetailSheet(
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = PriorityHighColor)
                 ) {
-                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Delete")
                 }
@@ -952,7 +952,7 @@ fun TaskDetailSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SimpleTimePickerDialog(
+internal fun SimpleTimePickerDialog(
     initialHour: Int,
     initialMinute: Int,
     onDismiss: () -> Unit,
@@ -1001,7 +1001,7 @@ private fun DetailSectionCard(
     }
 }
 
-private fun intervalUnit(frequency: RecurrenceFrequency?, interval: Int): String {
+internal fun intervalUnit(frequency: RecurrenceFrequency?, interval: Int): String {
     val base = when (frequency) {
         RecurrenceFrequency.DAILY, null -> "day"
         RecurrenceFrequency.WEEKLY -> "week"
@@ -1011,14 +1011,14 @@ private fun intervalUnit(frequency: RecurrenceFrequency?, interval: Int): String
     return if (interval == 1) base else "${base}s"
 }
 
-private data class AttachmentMetadata(
+internal data class AttachmentMetadata(
     val type: AttachmentType,
     val name: String,
     val mimeType: String?,
     val sizeBytes: Long?
 )
 
-private fun queryAttachmentMetadata(context: Context, uri: Uri): AttachmentMetadata {
+internal fun queryAttachmentMetadata(context: Context, uri: Uri): AttachmentMetadata {
     val mimeType = context.contentResolver.getType(uri)
     var name = uri.lastPathSegment ?: "Attachment"
     var size: Long? = null

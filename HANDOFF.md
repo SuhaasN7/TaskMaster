@@ -34,33 +34,13 @@ All core reliability, data-safety, reminder, timer, dark-mode, and build issues 
 
 ---
 
-## 2. Current Work-in-Progress: UI/UX Overhaul (Do NOT Implement Yet — Needs Final Polish First)
+## 2. UI/UX Overhaul Progress
 
-We started redesigning the app's UI/UX, beginning with the **Add New Task (`+` FAB) flow** (replacing the current basic `AlertDialog` in `TaskRowComponents.kt`).
-
-### Agreed Winning Concept: **3-Stage Progressive Container Transform**
-Interactive HTML prototype saved at: [`docs/prototypes/add_task_3stage_morph.html`](docs/prototypes/add_task_3stage_morph.html)
-
-1. **Stage 0 — Circular `+` FAB** (bottom-right).
-2. **Stage 1 — Compact Mini Floating Window (Quick Capture, Keyboard UP)**:
-   - Tapping `+` morphs the circular FAB itself into a small, calm, rounded floating card riding cleanly above the soft keyboard (`imePadding()`), while the task list behind dims/scales back slightly (`~0.96`).
-   - Contains **only** what's needed for fast capture:
-     - `Title` (auto-focused)
-     - `Notes`
-     - Quiet 1-line summary (only if details were already added)
-     - **2 clear labeled buttons**: **`＋ Add details`** (left) and **`Save`** (right).
-3. **Stage 2 — Full-Screen Task Details Composer (Keyboard DOWN)**:
-   - Tapping **`＋ Add details`** dismisses the keyboard and smoothly expands that **exact same floating window** into a full-screen composer (`borderRadius` smoothly transitions from `20.dp -> 0.dp`).
-   - `Title` and `Notes` stay seamlessly anchored at the top while spacious, clearly labeled detail controls appear below (`When` + time, `Priority`, `Belongs To` Area/Project/Heading, `Subtasks`, `Deadline`, `Repeat`, `Reminder`, `Attachments`).
-   - Top bar offers **`‹ Collapse`** (shrinks back to Stage 1 Mini Floating Card) and **`Save`** (saves task and collapses back into the `+` FAB).
-
-### Design Principles Agreed With User
-- **Super easy to understand at a glance**: Avoid cryptic bare icons without text labels (e.g., users shouldn't have to guess what bare icons mean). Every option should be clearly labeled in plain English.
-- **Keyboard-first ergonomics**: Never cram multi-layer badges, tabs, and popovers into a tiny card while the soft keyboard is taking 35–40% of the screen.
-- **No clutter**: Keep Stage 1 whisper-clean for the ~80% of quick tasks; use Stage 2 full-screen for rich multi-field tasks.
-
-### Next Steps When Resuming
-1. Finish polishing the **Stage 2 full-screen details layout** (exact grouping, inline pickers vs. rows, micro-interactions, and visual consistency with editing an existing task in `TaskDetailSheet.kt`).
-2. Confirm final polish with the user (via quick interactive prototype if helpful).
-3. Implement the 3-stage FAB composer in Jetpack Compose (including supporting full initial task fields — subtasks, reminders, attachments, deadline, recurrence, scheduled time — when creating a new task in `TaskRepository` / `TaskViewModel`).
-4. Continue tackling broader UI/UX polish across the rest of the app (task rows, navigation drawer, screens, etc.).
+- **App Icon (Concept D — Task Bars + Focus Crest)**: Completed and wired into `ic_launcher_background.xml`, `ic_launcher_foreground.xml`, `ic_launcher_monochrome.xml` (Android 13+ Material You themed icon), `mipmap-anydpi/`, and all 5 legacy WebP mipmap densities (`mdpi`–`xxxhdpi`).
+- **Rounded UI Icons**: Migrated all in-app Material icons across 9 UI files from sharp `Icons.Default.*` to `Icons.Rounded.*` / `Icons.AutoMirrored.Rounded.*` (keeping `Icons.Outlined.Flag` for `Priority.NONE`).
+- **3-Stage Progressive FAB Composer (`AddTaskComposerOverlay.kt`)**: Implemented and wired into `TaskListScreen` and all task screens:
+  - **Stage 0 (`+` FAB)** → morphs smoothly into **Stage 1 (Mini Floating Card)** riding above the keyboard (`imePadding()`) with `Title`, tiny current-bucket pill (`Inbox` / `★ Today`), `Notes`, `＋ Add details`, and `Save`.
+  - **Stage 1 → Stage 2 (Full-Screen Composer)** → dismisses keyboard and expands into heading-free Style A grouped cards (`When`, `Deadline`, `Repeat` · `Priority`, `Belongs To` · `Reminder`, `Subtasks`, `Attachments`) with smooth inline accordion expand and `‹ Mini` / `Save` top bar.
+  - Native Android **Back gesture (`BackHandler`)** steps smoothly `Full → Mini → FAB`.
+  - Saving atomically creates the task + subtasks + reminders + attachments via `TaskRepository.createTaskWithExtras` and schedules future reminders in `TaskViewModel.addTaskDraft`.
+- **Next UI/UX areas to polish**: Unifying `TaskDetailSheet` (editing existing tasks) with the clean Style A grouped design, task row polish, and Area/Project emoji picker.

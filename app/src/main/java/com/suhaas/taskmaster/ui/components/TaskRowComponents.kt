@@ -3,7 +3,6 @@ package com.suhaas.taskmaster.ui.components
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -16,24 +15,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Notes
-import androidx.compose.material.icons.filled.AttachFile
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Checklist
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Event
-import androidx.compose.material.icons.filled.Flag
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.automirrored.rounded.Notes
+import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -46,9 +42,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.suhaas.taskmaster.domain.model.Area
 import com.suhaas.taskmaster.domain.model.Priority
-import com.suhaas.taskmaster.domain.model.Project
 import com.suhaas.taskmaster.domain.model.ScheduleBucket
 import com.suhaas.taskmaster.domain.model.Task
 import com.suhaas.taskmaster.domain.model.TaskStatus
@@ -68,7 +62,7 @@ import com.suhaas.taskmaster.ui.theme.Things3TodayYellow
 import java.time.LocalDate
 
 fun Priority.flagIcon(): ImageVector =
-    if (this == Priority.NONE) Icons.Outlined.Flag else Icons.Default.Flag
+    if (this == Priority.NONE) Icons.Outlined.Flag else Icons.Rounded.Flag
 
 @Composable
 fun Priority.displayColor(): Color = when (this) {
@@ -150,7 +144,7 @@ fun SwipeableTaskRow(
             ) {
                 if (dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart) {
                     Icon(
-                        imageVector = Icons.Default.Delete,
+                        imageVector = Icons.Rounded.Delete,
                         contentDescription = null,
                         tint = PriorityHighColor,
                         modifier = Modifier.graphicsLayer {
@@ -274,7 +268,7 @@ private fun TaskRowContent(
                         val originLabel = task.project?.title ?: task.area?.title
                         if (originLabel != null) {
                             MetadataBadge(
-                                icon = Icons.Default.Folder,
+                                icon = Icons.Rounded.Folder,
                                 text = originLabel,
                                 tint = MaterialTheme.colorScheme.primary
                             )
@@ -285,7 +279,7 @@ private fun TaskRowContent(
                         val timeText = task.scheduledTimeMinutes?.let { formatTimeMinutes(it) }.orEmpty()
                         val combined = listOf(dateText, timeText).filter { it.isNotEmpty() }.joinToString(" · ")
                         MetadataBadge(
-                            icon = Icons.Default.Schedule,
+                            icon = Icons.Rounded.Schedule,
                             text = combined,
                             tint = MaterialTheme.colorScheme.secondary
                         )
@@ -293,7 +287,7 @@ private fun TaskRowContent(
                     if (task.deadlineEpochDay != null) {
                         val isOverdue = !isFinished && task.deadlineEpochDay < LocalDate.now().toEpochDay()
                         MetadataBadge(
-                            icon = Icons.Default.Event,
+                            icon = Icons.Rounded.Event,
                             text = "Due ${formatEpochDay(task.deadlineEpochDay)}",
                             tint = if (isOverdue) Things3DeadlineRed else MaterialTheme.colorScheme.secondary
                         )
@@ -301,42 +295,42 @@ private fun TaskRowContent(
                     if (task.subtasks.isNotEmpty()) {
                         val done = task.subtasks.count { it.isCompleted }
                         MetadataBadge(
-                            icon = Icons.Default.Checklist,
+                            icon = Icons.Rounded.Checklist,
                             text = "$done/${task.subtasks.size}",
                             tint = MaterialTheme.colorScheme.secondary
                         )
                     }
                     if (task.recurrenceRule.isRecurring) {
                         MetadataBadge(
-                            icon = Icons.Default.Repeat,
+                            icon = Icons.Rounded.Repeat,
                             text = "",
                             tint = MaterialTheme.colorScheme.secondary
                         )
                     }
                     if (task.notes.isNotBlank()) {
                         MetadataBadge(
-                            icon = Icons.AutoMirrored.Filled.Notes,
+                            icon = Icons.AutoMirrored.Rounded.Notes,
                             text = "",
                             tint = MaterialTheme.colorScheme.secondary
                         )
                     }
                     if (task.reminders.any { it.isEnabled && !it.isTriggered }) {
                         MetadataBadge(
-                            icon = Icons.Default.NotificationsActive,
+                            icon = Icons.Rounded.NotificationsActive,
                             text = "",
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
                     if (task.attachments.isNotEmpty()) {
                         MetadataBadge(
-                            icon = Icons.Default.AttachFile,
+                            icon = Icons.Rounded.AttachFile,
                             text = "${task.attachments.size}",
                             tint = MaterialTheme.colorScheme.secondary
                         )
                     }
                     if (task.totalTrackedSeconds > 0) {
                         MetadataBadge(
-                            icon = Icons.Default.Timer,
+                            icon = Icons.Rounded.Timer,
                             text = formatCompactDuration(task.totalTrackedSeconds),
                             tint = Things3AnytimeTeal
                         )
@@ -386,7 +380,7 @@ private fun TaskRowContent(
                 modifier = Modifier.size(36.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.PlayArrow,
+                    imageVector = Icons.Rounded.PlayArrow,
                     contentDescription = "Start focus timer",
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp)
@@ -493,276 +487,9 @@ fun AnimatedSelectedCheckIcon(isSelected: Boolean) {
         exit = scaleOut() + fadeOut(TaskMasterMotion.emphasizedTween(100))
     ) {
         Icon(
-            imageVector = Icons.Default.Check,
+            imageVector = Icons.Rounded.Check,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-fun AddTaskDialog(
-    initialPriority: Priority = Priority.NONE,
-    initialBucket: ScheduleBucket = ScheduleBucket.INBOX,
-    initialAreaId: Long? = null,
-    initialProjectId: Long? = null,
-    areas: List<Area> = emptyList(),
-    projects: List<Project> = emptyList(),
-    onDismiss: () -> Unit,
-    onAddTask: (
-        title: String,
-        notes: String,
-        scheduledEpochDay: Long?,
-        priority: Priority,
-        bucket: ScheduleBucket,
-        areaId: Long?,
-        projectId: Long?
-    ) -> Unit
-) {
-    var newTaskText by remember { mutableStateOf("") }
-    var newTaskNotes by remember { mutableStateOf("") }
-    var newTaskEpochDay by remember { mutableStateOf<Long?>(null) }
-    var newTaskPriority by remember { mutableStateOf(initialPriority) }
-    var newTaskBucket by remember { mutableStateOf(initialBucket) }
-    var selectedAreaId by remember { mutableStateOf(initialAreaId) }
-    var selectedProjectId by remember { mutableStateOf(initialProjectId) }
-    var showDatePickerInDialog by remember { mutableStateOf(false) }
-    var showDestinationMenu by remember { mutableStateOf(false) }
-
-    val dialogScale = remember { Animatable(0.92f) }
-    val dialogAlpha = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        dialogScale.animateTo(1f, animationSpec = TaskMasterMotion.BouncySpringFloat)
-    }
-    LaunchedEffect(Unit) {
-        dialogAlpha.animateTo(1f, animationSpec = TaskMasterMotion.emphasizedTween(200))
-    }
-
-    val addInteraction = remember { MutableInteractionSource() }
-    val cancelInteraction = remember { MutableInteractionSource() }
-    val canAdd = newTaskText.isNotBlank()
-    val addScale by animateFloatAsState(
-        targetValue = if (canAdd) 1f else 0.94f,
-        animationSpec = TaskMasterMotion.SnappySpringFloat,
-        label = "dialogAddScale"
-    )
-
-    val destinationLabel = remember(selectedProjectId, selectedAreaId, projects, areas) {
-        val projectTitle = projects.find { it.id == selectedProjectId }?.title
-        val areaTitle = areas.find { it.id == selectedAreaId }?.title
-        projectTitle ?: areaTitle ?: "No Area / Project"
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.graphicsLayer {
-            scaleX = dialogScale.value
-            scaleY = dialogScale.value
-            alpha = dialogAlpha.value
-        },
-        title = { Text("New To-Do") },
-        text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(
-                    value = newTaskText,
-                    onValueChange = { newTaskText = it },
-                    label = { Text("Title") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = newTaskNotes,
-                    onValueChange = { newTaskNotes = it },
-                    label = { Text("Notes (optional)") },
-                    maxLines = 3,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "When",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.secondary
-                )
-                Spacer(Modifier.height(4.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(
-                        ScheduleBucket.INBOX,
-                        ScheduleBucket.TODAY,
-                        ScheduleBucket.EVENING,
-                        ScheduleBucket.ANYTIME,
-                        ScheduleBucket.SOMEDAY
-                    ).forEach { bucket ->
-                        FilterChip(
-                            selected = newTaskEpochDay == null && newTaskBucket == bucket,
-                            onClick = {
-                                newTaskBucket = bucket
-                                newTaskEpochDay = null
-                            },
-                            label = { Text(bucket.displayLabel()) }
-                        )
-                    }
-                    FilterChip(
-                        selected = newTaskEpochDay != null,
-                        onClick = { showDatePickerInDialog = true },
-                        label = {
-                            Text(if (newTaskEpochDay != null) formatEpochDay(newTaskEpochDay!!) else "Pick date")
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.DateRange,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "Priority",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.secondary
-                )
-                Spacer(Modifier.height(4.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Priority.entries.forEach { priority ->
-                        val selected = newTaskPriority == priority
-                        val chipInteraction = remember { MutableInteractionSource() }
-                        val chipScale by animateFloatAsState(
-                            targetValue = if (selected) 1.04f else 1f,
-                            animationSpec = TaskMasterMotion.BouncySpringFloat,
-                            label = "chipScale"
-                        )
-                        val chipColor by animateColorAsState(
-                            targetValue = priority.displayColor(),
-                            animationSpec = TaskMasterMotion.emphasizedTween(160),
-                            label = "chipColor"
-                        )
-                        FilterChip(
-                            selected = selected,
-                            onClick = { newTaskPriority = priority },
-                            interactionSource = chipInteraction,
-                            modifier = Modifier
-                                .graphicsLayer {
-                                    scaleX = chipScale
-                                    scaleY = chipScale
-                                }
-                                .pressScale(chipInteraction, pressedScale = 0.93f),
-                            label = { Text(priority.label) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = priority.flagIcon(),
-                                    contentDescription = null,
-                                    tint = chipColor,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        )
-                    }
-                }
-                if (areas.isNotEmpty() || projects.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    Box {
-                        OutlinedButton(
-                            onClick = { showDestinationMenu = true },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(destinationLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        DropdownMenu(
-                            expanded = showDestinationMenu,
-                            onDismissRequest = { showDestinationMenu = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("No Area / Project") },
-                                onClick = {
-                                    selectedAreaId = null
-                                    selectedProjectId = null
-                                    showDestinationMenu = false
-                                }
-                            )
-                            if (projects.isNotEmpty()) {
-                                HorizontalDivider()
-                                projects.forEach { project ->
-                                    DropdownMenuItem(
-                                        text = { Text("Project: ${project.title}") },
-                                        onClick = {
-                                            selectedProjectId = project.id
-                                            selectedAreaId = project.areaId
-                                            showDestinationMenu = false
-                                        }
-                                    )
-                                }
-                            }
-                            if (areas.isNotEmpty()) {
-                                HorizontalDivider()
-                                areas.forEach { area ->
-                                    DropdownMenuItem(
-                                        text = { Text("Area: ${area.title}") },
-                                        onClick = {
-                                            selectedAreaId = area.id
-                                            selectedProjectId = null
-                                            showDestinationMenu = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onAddTask(
-                        newTaskText,
-                        newTaskNotes,
-                        newTaskEpochDay,
-                        newTaskPriority,
-                        newTaskBucket,
-                        selectedAreaId,
-                        selectedProjectId
-                    )
-                },
-                enabled = canAdd,
-                interactionSource = addInteraction,
-                modifier = Modifier
-                    .graphicsLayer {
-                        scaleX = addScale
-                        scaleY = addScale
-                    }
-                    .pressScale(addInteraction)
-            ) {
-                Text("Add")
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                interactionSource = cancelInteraction,
-                modifier = Modifier.pressScale(cancelInteraction)
-            ) {
-                Text("Cancel")
-            }
-        }
-    )
-
-    if (showDatePickerInDialog) {
-        TaskDatePickerDialog(
-            initialSelectedEpochDay = newTaskEpochDay,
-            onDismiss = { showDatePickerInDialog = false },
-            onConfirm = { pickedDay ->
-                newTaskEpochDay = pickedDay
-                if (pickedDay != null) {
-                    val today = LocalDate.now().toEpochDay()
-                    newTaskBucket = if (pickedDay <= today) ScheduleBucket.TODAY else ScheduleBucket.SCHEDULED
-                }
-                showDatePickerInDialog = false
-            }
         )
     }
 }

@@ -7,8 +7,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.NightsStay
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,11 +46,12 @@ fun TodayScreen(
 
     TaskListScreen(
         title = "Today",
-        titleIcon = Icons.Default.Star,
+        titleIcon = Icons.Rounded.Star,
         titleIconTint = Things3TodayYellow,
         tasks = combinedTasks,
         areas = areas,
         projects = projects,
+        headingsProvider = viewModel::headingsForProject,
         defaultBucket = ScheduleBucket.TODAY,
         onMenuClick = onMenuClick,
         onTaskClick = onOpenTask,
@@ -59,20 +60,18 @@ fun TodayScreen(
         onSetPriority = viewModel::setPriority,
         onStartTaskFocus = onStartTaskFocus,
         onOpenFocusTimer = onOpenFocusTimer,
-        onAddTask = { title, notes, scheduledEpochDay, priority, bucket, areaId, projectId ->
-            val resolvedEpochDay = scheduledEpochDay ?: if (bucket == ScheduleBucket.TODAY || bucket == ScheduleBucket.EVENING) {
+        onAddTask = { draft ->
+            val bucket = draft.scheduleBucket ?: ScheduleBucket.TODAY
+            val resolvedEpochDay = draft.scheduledDateEpochDay ?: if (bucket == ScheduleBucket.TODAY || bucket == ScheduleBucket.EVENING) {
                 LocalDate.now().toEpochDay()
             } else {
                 null
             }
-            viewModel.addTask(
-                title = title,
-                notes = notes,
-                scheduledDateEpochDay = resolvedEpochDay,
-                priority = priority,
-                scheduleBucket = bucket,
-                areaId = areaId,
-                projectId = projectId
+            viewModel.addTaskDraft(
+                draft.copy(
+                    scheduleBucket = bucket,
+                    scheduledDateEpochDay = resolvedEpochDay
+                )
             )
         },
         customListContent = { filteredTasks ->
@@ -108,7 +107,7 @@ fun TodayScreen(
                             .padding(top = 18.dp, bottom = 6.dp, start = 4.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.NightsStay,
+                            imageVector = Icons.Rounded.NightsStay,
                             contentDescription = null,
                             tint = Things3EveningIndigo,
                             modifier = Modifier.size(18.dp)

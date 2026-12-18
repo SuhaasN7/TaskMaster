@@ -12,16 +12,16 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Archive
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Inbox
-import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Inbox
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -92,12 +92,12 @@ private data class DrawerDestination(
 )
 
 private val smartDestinations = listOf(
-    DrawerDestination(Routes.INBOX, "Inbox", Icons.Default.Inbox, Things3Blue, 0),
-    DrawerDestination(Routes.TODAY, "Today", Icons.Default.Star, Things3TodayYellow, 1),
-    DrawerDestination(Routes.UPCOMING, "Upcoming", Icons.Default.DateRange, PriorityHighColor, 2),
-    DrawerDestination(Routes.ANYTIME, "Anytime", Icons.Default.Layers, Things3AnytimeTeal, 3),
-    DrawerDestination(Routes.SOMEDAY, "Someday", Icons.Default.Archive, Things3SomedayAmber, 4),
-    DrawerDestination(Routes.LOGBOOK, "Logbook", Icons.AutoMirrored.Filled.MenuBook, Things3LogbookGreen, 5)
+    DrawerDestination(Routes.INBOX, "Inbox", Icons.Rounded.Inbox, Things3Blue, 0),
+    DrawerDestination(Routes.TODAY, "Today", Icons.Rounded.Star, Things3TodayYellow, 1),
+    DrawerDestination(Routes.UPCOMING, "Upcoming", Icons.Rounded.DateRange, PriorityHighColor, 2),
+    DrawerDestination(Routes.ANYTIME, "Anytime", Icons.Rounded.Layers, Things3AnytimeTeal, 3),
+    DrawerDestination(Routes.SOMEDAY, "Someday", Icons.Rounded.Archive, Things3SomedayAmber, 4),
+    DrawerDestination(Routes.LOGBOOK, "Logbook", Icons.AutoMirrored.Rounded.MenuBook, Things3LogbookGreen, 5)
 )
 
 private fun routeOrder(route: String?): Int =
@@ -221,7 +221,7 @@ fun AppNavigation(
 
                     AnimatedDrawerItem(
                         label = "Focus Timer",
-                        icon = Icons.Default.Timer,
+                        icon = Icons.Rounded.Timer,
                         iconTint = Things3Blue,
                         selected = false,
                         badgeCount = 0,
@@ -247,11 +247,11 @@ fun AppNavigation(
                         )
                         Row {
                             TextButton(onClick = { showNewAreaDialog = true }) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(14.dp))
                                 Text("Area")
                             }
                             TextButton(onClick = { showNewProjectDialog = true }) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(14.dp))
                                 Text("Project")
                             }
                         }
@@ -261,7 +261,7 @@ fun AppNavigation(
                         val isAreaSelected = currentRoute == Routes.AREA && currentAreaId == area.id
                         AnimatedDrawerItem(
                             label = area.title,
-                            icon = Icons.Default.Folder,
+                            icon = Icons.Rounded.Folder,
                             iconTint = Things3AnytimeTeal,
                             selected = isAreaSelected,
                             badgeCount = allTasks.count { it.areaId == area.id && !it.isCompleted },
@@ -271,7 +271,7 @@ fun AppNavigation(
                             val isProjectSelected = currentRoute == Routes.PROJECT && currentProjectId == project.id
                             AnimatedDrawerItem(
                                 label = project.title,
-                                icon = Icons.Default.ViewAgenda,
+                                icon = Icons.Rounded.ViewAgenda,
                                 iconTint = Things3Blue,
                                 selected = isProjectSelected,
                                 badgeCount = allTasks.count { it.projectId == project.id && !it.isCompleted },
@@ -285,7 +285,7 @@ fun AppNavigation(
                         val isProjectSelected = currentRoute == Routes.PROJECT && currentProjectId == project.id
                         AnimatedDrawerItem(
                             label = project.title,
-                            icon = Icons.Default.ViewAgenda,
+                            icon = Icons.Rounded.ViewAgenda,
                             iconTint = Things3Blue,
                             selected = isProjectSelected,
                             badgeCount = allTasks.count { it.projectId == project.id && !it.isCompleted },

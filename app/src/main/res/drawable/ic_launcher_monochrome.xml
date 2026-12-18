@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Top task bar -->
+    <path
+        android:fillAlpha="0.55"
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M32.5,31.5h28c2.76,0 5,2.24 5,5s-2.24,5 -5,5h-28c-2.76,0 -5,-2.24 -5,-5s2.24,-5 5,-5z" />
+
+    <!-- Middle task bar -->
+    <path
+        android:fillAlpha="0.80"
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M32.5,46h20c2.76,0 5,2.24 5,5s-2.24,5 -5,5h-20c-2.76,0 -5,-2.24 -5,-5s2.24,-5 5,-5z" />
+
+    <!-- Bottom task bar -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M32.5,60.5h14c2.76,0 5,2.24 5,5s-2.24,5 -5,5h-14c-2.76,0 -5,-2.24 -5,-5s2.24,-5 5,-5z" />
+
+    <!-- Monochrome focus ring with checkmark -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M65.5,51a13,13 0 1,0 0,26a13,13 0 1,0 0,-26z"
+        android:strokeWidth="3.6"
+        android:strokeColor="#FFFFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M60.1,64.2L63.8,67.9L71.3,60.1"
+        android:strokeWidth="3.6"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

@@ -1,7 +1,7 @@
 package com.suhaas.taskmaster.ui.screens
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -24,11 +24,12 @@ fun InboxScreen(
 
     TaskListScreen(
         title = "Inbox",
-        titleIcon = Icons.Default.Inbox,
+        titleIcon = Icons.Rounded.Inbox,
         titleIconTint = Things3Blue,
         tasks = tasks,
         areas = areas,
         projects = projects,
+        headingsProvider = viewModel::headingsForProject,
         defaultBucket = ScheduleBucket.INBOX,
         onMenuClick = onMenuClick,
         onTaskClick = onOpenTask,
@@ -37,16 +38,6 @@ fun InboxScreen(
         onSetPriority = viewModel::setPriority,
         onStartTaskFocus = onStartTaskFocus,
         onOpenFocusTimer = onOpenFocusTimer,
-        onAddTask = { title, notes, scheduledEpochDay, priority, bucket, areaId, projectId ->
-            viewModel.addTask(
-                title = title,
-                notes = notes,
-                scheduledDateEpochDay = scheduledEpochDay,
-                priority = priority,
-                scheduleBucket = bucket,
-                areaId = areaId,
-                projectId = projectId
-            )
-        }
+        onAddTask = viewModel::addTaskDraft
     )
 }

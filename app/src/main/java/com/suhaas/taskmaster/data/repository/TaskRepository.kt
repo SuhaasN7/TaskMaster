@@ -14,6 +14,8 @@ import com.suhaas.taskmaster.data.mapper.toDomain
 import com.suhaas.taskmaster.data.mapper.toEntity
 import com.suhaas.taskmaster.domain.model.Area
 import com.suhaas.taskmaster.domain.model.Attachment
+import com.suhaas.taskmaster.domain.model.CreatedTaskResult
+import com.suhaas.taskmaster.domain.model.NewTaskDraft
 import com.suhaas.taskmaster.domain.model.PomodoroPhase
 import com.suhaas.taskmaster.domain.model.Priority
 import com.suhaas.taskmaster.domain.model.Project
@@ -140,6 +142,89 @@ class TaskRepository @Inject constructor(
             )
         )
     }
+
+    suspend fun createTaskWithExtras(draft: NewTaskDraft): CreatedTaskResult =
+        transactionRunner.runInTransaction {
+            val cleanTitle = draft.title.trim()
+            val cleanNotes = draft.notes.trim()
+            val resolvedBucket = draft.scheduleBucket ?: resolveScheduleBucket(
+                scheduledEpochDay = draft.scheduledDateEpochDay,
+                areaId = draft.areaId,
+                projectId = draft.projectId
+            )
+            val now = System.currentTimeMillis()
+            val taskId = taskDao.insertTask(
+                TaskEntity(
+                    title = cleanTitle,
+                    notes = cleanNotes,
+                    priority = draft.priority.level,
+                    scheduleBucket = resolvedBucket,
+                    scheduledDateEpochDay = draft.scheduledDateEpochDay,
+                    scheduledTimeMinutes = draft.scheduledTimeMinutes,
+                    deadlineEpochDay = draft.deadlineEpochDay,
+                    areaId = draft.areaId,
+                    projectId = draft.projectId,
+                    headingId = draft.headingId,
+                    recurrenceMode = draft.recurrenceRule.mode,
+                    recurrenceFrequency = draft.recurrenceRule.frequency,
+                    recurrenceInterval = draft.recurrenceRule.interval,
+                    recurrenceDaysOfWeekBitmask = draft.recurrenceRule.toDaysBitmask(),
+                    recurrenceDayOfMonth = draft.recurrenceRule.dayOfMonth,
+                    recurrenceEndEpochDay = draft.recurrenceRule.endDateEpochDay,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+
+            val cleanSubtasks = draft.subtasks.map { it.trim() }.filter { it.isNotEmpty() }
+            if (cleanSubtasks.isNotEmpty()) {
+                subtaskDao.insertSubtasks(
+                    cleanSubtasks.mapIndexed { index, subTitle ->
+                        SubtaskEntity(
+                            taskId = taskId,
+                            title = subTitle,
+                            isCompleted = false,
+                            sortOrder = index,
+                            createdAt = now
+                        )
+                    }
+                )
+            }
+
+            val insertedReminders = draft.reminders.map { rem ->
+                val reminder = Reminder(
+                    taskId = taskId,
+                    triggerAtMillis = rem.triggerAtMillis,
+                    offsetMinutesBefore = rem.offsetMinutesBefore,
+                    createdAt = now
+                )
+                val remId = reminderDao.insertReminder(reminder.toEntity())
+                reminder.copy(id = remId)
+            }
+
+            if (draft.attachments.isNotEmpty()) {
+                attachmentDao.insertAttachments(
+                    draft.attachments.map { att ->
+                        Attachment(
+                            taskId = taskId,
+                            type = att.type,
+                            uri = att.uri.trim(),
+                            displayName = att.displayName.ifBlank { att.uri.trim() },
+                            mimeType = att.mimeType,
+                            sizeBytes = att.sizeBytes,
+                            createdAt = now
+                        ).toEntity()
+                    }
+                )
+            }
+
+            CreatedTaskResult(
+                taskId = taskId,
+                title = cleanTitle,
+                notes = cleanNotes,
+                createdReminders = insertedReminders
+            )
+        }
 
     suspend fun toggleComplete(task: Task, completionDate: LocalDate = LocalDate.now()) {
         transactionRunner.runInTransaction {

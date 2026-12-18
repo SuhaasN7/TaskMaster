@@ -6,6 +6,7 @@ import com.suhaas.taskmaster.data.repository.TaskRepository
 import com.suhaas.taskmaster.domain.model.Area
 import com.suhaas.taskmaster.domain.model.Attachment
 import com.suhaas.taskmaster.domain.model.AttachmentType
+import com.suhaas.taskmaster.domain.model.NewTaskDraft
 import com.suhaas.taskmaster.domain.model.PomodoroPhase
 import com.suhaas.taskmaster.domain.model.Priority
 import com.suhaas.taskmaster.domain.model.Project
@@ -261,6 +262,24 @@ class TaskViewModel @Inject constructor(
                 headingId = headingId,
                 recurrenceRule = recurrenceRule
             )
+        }
+    }
+
+    fun addTaskDraft(draft: NewTaskDraft) {
+        if (draft.title.isBlank()) return
+        viewModelScope.launch {
+            val created = repository.createTaskWithExtras(draft)
+            val now = clockProvider.nowMillis()
+            created.createdReminders
+                .filter { it.isEnabled && !it.isTriggered && it.triggerAtMillis > now }
+                .forEach { reminder ->
+                    reminderScheduler.scheduleReminder(
+                        reminderId = reminder.id,
+                        taskTitle = created.title,
+                        taskNotes = created.notes,
+                        triggerAtMillis = reminder.triggerAtMillis
+                    )
+                }
         }
     }
 

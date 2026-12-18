@@ -3,7 +3,7 @@ package com.suhaas.taskmaster.ui.screens
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,11 +34,12 @@ fun UpcomingScreen(
 
     TaskListScreen(
         title = "Upcoming",
-        titleIcon = Icons.Default.DateRange,
+        titleIcon = Icons.Rounded.DateRange,
         titleIconTint = PriorityHighColor,
         tasks = tasks,
         areas = areas,
         projects = projects,
+        headingsProvider = viewModel::headingsForProject,
         defaultBucket = ScheduleBucket.SCHEDULED,
         onMenuClick = onMenuClick,
         onTaskClick = onOpenTask,
@@ -47,16 +48,13 @@ fun UpcomingScreen(
         onSetPriority = viewModel::setPriority,
         onStartTaskFocus = onStartTaskFocus,
         onOpenFocusTimer = onOpenFocusTimer,
-        onAddTask = { title, notes, scheduledEpochDay, priority, bucket, areaId, projectId ->
+        onAddTask = { draft ->
             val tomorrowEpochDay = LocalDate.now().plusDays(1).toEpochDay()
-            viewModel.addTask(
-                title = title,
-                notes = notes,
-                scheduledDateEpochDay = scheduledEpochDay ?: tomorrowEpochDay,
-                priority = priority,
-                scheduleBucket = if (scheduledEpochDay == null) ScheduleBucket.SCHEDULED else bucket,
-                areaId = areaId,
-                projectId = projectId
+            viewModel.addTaskDraft(
+                draft.copy(
+                    scheduledDateEpochDay = draft.scheduledDateEpochDay ?: tomorrowEpochDay,
+                    scheduleBucket = if (draft.scheduledDateEpochDay == null) ScheduleBucket.SCHEDULED else draft.scheduleBucket
+                )
             )
         },
         customListContent = { filteredTasks ->

@@ -3,7 +3,6 @@ package com.suhaas.taskmaster.ui.screens
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -25,12 +24,11 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DoneAll
-import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -42,12 +40,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.suhaas.taskmaster.domain.model.Area
+import com.suhaas.taskmaster.domain.model.NewTaskDraft
 import com.suhaas.taskmaster.domain.model.Priority
 import com.suhaas.taskmaster.domain.model.Project
+import com.suhaas.taskmaster.domain.model.ProjectHeading
 import com.suhaas.taskmaster.domain.model.ScheduleBucket
 import com.suhaas.taskmaster.domain.model.Task
-import com.suhaas.taskmaster.ui.components.AddTaskDialog
+import com.suhaas.taskmaster.ui.components.AddTaskComposerOverlay
 import com.suhaas.taskmaster.ui.components.AnimatedIconButton
+import com.suhaas.taskmaster.ui.components.ComposerStage
 import com.suhaas.taskmaster.ui.components.PriorityFilterMenu
 import com.suhaas.taskmaster.ui.components.RollingCountContent
 import com.suhaas.taskmaster.ui.components.SwipeableTaskRow
@@ -55,6 +56,8 @@ import com.suhaas.taskmaster.ui.components.displayColor
 import com.suhaas.taskmaster.ui.components.flagIcon
 import com.suhaas.taskmaster.ui.components.pressScale
 import com.suhaas.taskmaster.ui.theme.TaskMasterMotion
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 val LocalSnackbarHostState = compositionLocalOf<SnackbarHostState?> { null }
 
@@ -70,15 +73,7 @@ fun TaskListScreen(
     onSetPriority: (Task, Priority) -> Unit,
     onStartTaskFocus: (Task) -> Unit,
     onOpenFocusTimer: () -> Unit,
-    onAddTask: (
-        title: String,
-        notes: String,
-        scheduledEpochDay: Long?,
-        priority: Priority,
-        bucket: ScheduleBucket,
-        areaId: Long?,
-        projectId: Long?
-    ) -> Unit,
+    onAddTask: (NewTaskDraft) -> Unit,
     titleIcon: ImageVector? = null,
     titleIconTint: Color = MaterialTheme.colorScheme.primary,
     defaultBucket: ScheduleBucket = ScheduleBucket.INBOX,
@@ -86,6 +81,7 @@ fun TaskListScreen(
     defaultProjectId: Long? = null,
     areas: List<Area> = emptyList(),
     projects: List<Project> = emptyList(),
+    headingsProvider: (Long) -> Flow<List<ProjectHeading>> = { flowOf(emptyList()) },
     showBelongsToBadge: Boolean = true,
     allowAdd: Boolean = true,
     showListWhenEmpty: Boolean = false,
@@ -93,7 +89,7 @@ fun TaskListScreen(
     headerContent: @Composable () -> Unit = {},
     customListContent: (LazyListScope.(filteredTasks: List<Task>) -> Unit)? = null
 ) {
-    var showAddDialog by remember { mutableStateOf(false) }
+    var composerStage by remember { mutableStateOf(ComposerStage.FAB) }
     var selectedPriorityFilter by remember { mutableStateOf<Priority?>(null) }
     var showFilterMenu by remember { mutableStateOf(false) }
 
@@ -108,15 +104,10 @@ fun TaskListScreen(
         displayedTasks.count { !it.isCompleted }
     }
 
-    val fabInteractionSource = remember { MutableInteractionSource() }
-    val fabEntryScale = remember { Animatable(0.8f) }
-    LaunchedEffect(Unit) {
-        fabEntryScale.animateTo(1f, animationSpec = TaskMasterMotion.BouncySpringFloat)
-    }
-    val fabIconRotation by animateFloatAsState(
-        targetValue = if (showAddDialog) 45f else 0f,
-        animationSpec = TaskMasterMotion.BouncySpringFloat,
-        label = "fabIconRotation"
+    val backgroundScale by animateFloatAsState(
+        targetValue = if (composerStage == ComposerStage.FAB) 1f else 0.96f,
+        animationSpec = TaskMasterMotion.emphasizedTween(340),
+        label = "composerBgScale"
     )
     val filterIconTint by animateColorAsState(
         targetValue = if (selectedPriorityFilter != null)
@@ -134,14 +125,24 @@ fun TaskListScreen(
 
     val snackbarHostState = LocalSnackbarHostState.current
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
-        snackbarHost = {
-            if (snackbarHostState != null) {
-                SnackbarHost(hostState = snackbarHostState)
-            }
-        },
-        topBar = {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = backgroundScale
+                    scaleY = backgroundScale
+                },
+            containerColor = MaterialTheme.colorScheme.surface,
+            snackbarHost = {
+                if (snackbarHostState != null) {
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier.padding(bottom = if (allowAdd) 72.dp else 0.dp)
+                    )
+                }
+            },
+            topBar = {
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -194,7 +195,7 @@ fun TaskListScreen(
                 navigationIcon = {
                     AnimatedIconButton(onClick = onMenuClick) {
                         Icon(
-                            imageVector = Icons.Default.Menu,
+                            imageVector = Icons.Rounded.Menu,
                             contentDescription = "Open menu"
                         )
                     }
@@ -203,7 +204,7 @@ fun TaskListScreen(
                     extraTopBarActions()
                     AnimatedIconButton(onClick = onOpenFocusTimer) {
                         Icon(
-                            imageVector = Icons.Default.Timer,
+                            imageVector = Icons.Rounded.Timer,
                             contentDescription = "Open Focus Timer"
                         )
                     }
@@ -231,32 +232,6 @@ fun TaskListScreen(
                     navigationIconContentColor = MaterialTheme.colorScheme.onSurface
                 )
             )
-        },
-        floatingActionButton = {
-            if (allowAdd) {
-                FloatingActionButton(
-                    onClick = { showAddDialog = true },
-                    shape = CircleShape,
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    interactionSource = fabInteractionSource,
-                    modifier = Modifier
-                        .graphicsLayer {
-                            val s = fabEntryScale.value
-                            scaleX = s
-                            scaleY = s
-                        }
-                        .pressScale(fabInteractionSource, pressedScale = 0.88f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Add task",
-                        modifier = Modifier.graphicsLayer {
-                            rotationZ = fabIconRotation
-                        }
-                    )
-                }
-            }
         }
     ) { padding ->
         Column(
@@ -332,22 +307,22 @@ fun TaskListScreen(
                 }
             }
         }
-    }
+        }
 
-    if (showAddDialog) {
-        AddTaskDialog(
-            initialPriority = selectedPriorityFilter ?: Priority.NONE,
-            initialBucket = defaultBucket,
-            initialAreaId = defaultAreaId,
-            initialProjectId = defaultProjectId,
-            areas = areas,
-            projects = projects,
-            onDismiss = { showAddDialog = false },
-            onAddTask = { newTitle, newNotes, newDate, newPriority, newBucket, areaId, projectId ->
-                onAddTask(newTitle, newNotes, newDate, newPriority, newBucket, areaId, projectId)
-                showAddDialog = false
-            }
-        )
+        if (allowAdd) {
+            AddTaskComposerOverlay(
+                stage = composerStage,
+                onStageChange = { composerStage = it },
+                initialPriority = selectedPriorityFilter ?: Priority.NONE,
+                defaultBucket = defaultBucket,
+                defaultAreaId = defaultAreaId,
+                defaultProjectId = defaultProjectId,
+                areas = areas,
+                projects = projects,
+                headingsProvider = headingsProvider,
+                onSaveDraft = onAddTask
+            )
+        }
     }
 }
 
@@ -361,7 +336,7 @@ private fun FilterActionButton(
     AnimatedIconButton(onClick = onClick) {
         Box {
             Icon(
-                imageVector = Icons.Default.FilterList,
+                imageVector = Icons.Rounded.FilterList,
                 contentDescription = "Filter by priority",
                 tint = filterIconTint,
                 modifier = Modifier.graphicsLayer {
@@ -434,7 +409,7 @@ private fun ActiveFilterChipBar(
             },
             trailingIcon = {
                 Icon(
-                    imageVector = Icons.Default.Close,
+                    imageVector = Icons.Rounded.Close,
                     contentDescription = "Clear filter",
                     modifier = Modifier.size(16.dp)
                 )
@@ -466,7 +441,7 @@ fun EmptyTaskState(
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(
-                imageVector = if (filteredPriority != null) Icons.Outlined.Flag else Icons.Default.DoneAll,
+                imageVector = if (filteredPriority != null) Icons.Outlined.Flag else Icons.Rounded.DoneAll,
                 contentDescription = null,
                 tint = filteredPriority?.displayColor()?.copy(alpha = 0.75f)
                     ?: MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f),

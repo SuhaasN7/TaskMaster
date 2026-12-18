@@ -3,7 +3,15 @@ package com.suhaas.taskmaster
 import androidx.lifecycle.viewModelScope
 import com.suhaas.taskmaster.data.local.entity.ReminderEntity
 import com.suhaas.taskmaster.data.local.entity.TaskEntity
+import com.suhaas.taskmaster.domain.model.AttachmentType
+import com.suhaas.taskmaster.domain.model.DraftAttachment
+import com.suhaas.taskmaster.domain.model.DraftReminder
+import com.suhaas.taskmaster.domain.model.NewTaskDraft
 import com.suhaas.taskmaster.domain.model.PomodoroPhase
+import com.suhaas.taskmaster.domain.model.Priority
+import com.suhaas.taskmaster.domain.model.RecurrenceFrequency
+import com.suhaas.taskmaster.domain.model.RecurrenceMode
+import com.suhaas.taskmaster.domain.model.RecurrenceRule
 import com.suhaas.taskmaster.domain.model.ScheduleBucket
 import com.suhaas.taskmaster.domain.model.TaskStatus
 import com.suhaas.taskmaster.domain.model.TimeSession
@@ -292,6 +300,83 @@ class TaskViewModelTest {
         assertEquals("http://localhost:8080", normalizeAttachmentUrl("http://localhost:8080"))
         assertEquals("https://kotlinlang.org", normalizeAttachmentUrl("https://kotlinlang.org"))
         assertEquals("", normalizeAttachmentUrl("   "))
+    }
+
+    @Test
+    fun addTaskDraft_atomicallyCreatesTaskWithExtrasAndSchedulesFutureReminders() = runTest(testDispatcher) {
+        val now = 1_700_000_000_000L
+        val futureTrigger = now + 900_000L
+        val pastTrigger = now - 60_000L
+        val clock = FakeClockProvider(currentMillis = now, zone = ZoneOffset.UTC)
+        val reminderDao = FakeReminderDao()
+        val subtaskDao = FakeSubtaskDao()
+        val attachmentDao = FakeAttachmentDao()
+        val taskDao = FakeTaskDao(reminderDao = reminderDao)
+        val scheduler = RecordingReminderScheduler()
+        val repository = createTestRepository(
+            taskDao = taskDao,
+            subtaskDao = subtaskDao,
+            reminderDao = reminderDao,
+            attachmentDao = attachmentDao
+        )
+        val viewModel = TaskViewModel(
+            repository = repository,
+            reminderScheduler = scheduler,
+            focusTimerController = RecordingFocusTimerController(),
+            clockProvider = clock
+        )
+        val collector = backgroundScope.launch { viewModel.tasks.collect {} }
+        try {
+            viewModel.addTaskDraft(
+                NewTaskDraft(
+                    title = "  Ship composer  ",
+                    notes = "Full 3-stage flow",
+                    priority = Priority.HIGH,
+                    scheduleBucket = ScheduleBucket.TODAY,
+                    scheduledDateEpochDay = LocalDate.of(2026, 12, 18).toEpochDay(),
+                    scheduledTimeMinutes = 10 * 60 + 30,
+                    deadlineEpochDay = LocalDate.of(2026, 12, 20).toEpochDay(),
+                    recurrenceRule = RecurrenceRule(
+                        mode = RecurrenceMode.FIXED_SCHEDULE,
+                        frequency = RecurrenceFrequency.WEEKLY,
+                        interval = 1
+                    ),
+                    subtasks = listOf("Build mini card", "  ", "Wire BackHandler"),
+                    reminders = listOf(
+                        DraftReminder(triggerAtMillis = futureTrigger, offsetMinutesBefore = 15),
+                        DraftReminder(triggerAtMillis = pastTrigger, offsetMinutesBefore = null)
+                    ),
+                    attachments = listOf(
+                        DraftAttachment(
+                            type = AttachmentType.LINK,
+                            uri = "https://example.com/spec",
+                            displayName = "Design Spec"
+                        )
+                    )
+                )
+            )
+            runCurrent()
+
+            val created = viewModel.tasks.value.single()
+            assertEquals("Ship composer", created.title)
+            assertEquals(Priority.HIGH, created.priority)
+            assertEquals(10 * 60 + 30, created.scheduledTimeMinutes)
+            assertEquals(LocalDate.of(2026, 12, 20).toEpochDay(), created.deadlineEpochDay)
+            assertTrue(created.recurrenceRule.isRecurring)
+
+            val savedSubtasks = subtaskDao.getSubtasksForTaskOnce(created.id)
+            assertEquals(listOf("Build mini card", "Wire BackHandler"), savedSubtasks.map { it.title })
+            assertEquals(2, reminderDao.items.value.size)
+            assertEquals(1, attachmentDao.items.value.size)
+
+            // Only the future reminder should be scheduled with AlarmManager
+            assertEquals(1, scheduler.scheduled.size)
+            assertEquals("Ship composer", scheduler.scheduled.single().title)
+            assertEquals(futureTrigger, scheduler.scheduled.single().triggerAtMillis)
+        } finally {
+            collector.cancel()
+            viewModel.viewModelScope.cancel()
+        }
     }
 
     private fun createViewModel(
