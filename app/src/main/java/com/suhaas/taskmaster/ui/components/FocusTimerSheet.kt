@@ -15,12 +15,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Timer
+import com.suhaas.taskmaster.ui.icons.TaskMasterIcons
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -93,7 +88,7 @@ fun MiniTimerBar(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Timer,
+                        imageVector = TaskMasterIcons.Timer,
                         contentDescription = null,
                         tint = accentColor,
                         modifier = Modifier.size(20.dp)
@@ -120,9 +115,9 @@ fun MiniTimerBar(
                     ) {
                         Icon(
                             imageVector = if (session.status == TimeSessionStatus.RUNNING) {
-                                Icons.Rounded.Pause
+                                TaskMasterIcons.Pause
                             } else {
-                                Icons.Rounded.PlayArrow
+                                TaskMasterIcons.PlayArrow
                             },
                             contentDescription = "Pause or resume timer",
                             tint = accentColor
@@ -130,7 +125,7 @@ fun MiniTimerBar(
                     }
                     AnimatedIconButton(onClick = onComplete) {
                         Icon(
-                            imageVector = Icons.Rounded.Check,
+                            imageVector = TaskMasterIcons.Check,
                             contentDescription = "Finish session",
                             tint = Things3AnytimeTeal
                         )
@@ -337,7 +332,7 @@ fun FocusTimerSheet(
                             .size(48.dp)
                             .pressScale(cancelInteraction)
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Cancel session")
+                        Icon(TaskMasterIcons.Close, contentDescription = "Cancel session")
                     }
                 }
 
@@ -369,9 +364,9 @@ fun FocusTimerSheet(
                 ) {
                     Icon(
                         imageVector = if (activeSession?.status == TimeSessionStatus.RUNNING) {
-                            Icons.Rounded.Pause
+                            TaskMasterIcons.Pause
                         } else {
-                            Icons.Rounded.PlayArrow
+                            TaskMasterIcons.PlayArrow
                         },
                         contentDescription = "Start or pause timer",
                         modifier = Modifier.size(30.dp)
@@ -387,7 +382,7 @@ fun FocusTimerSheet(
                             .size(48.dp)
                             .pressScale(finishInteraction)
                     ) {
-                        Icon(Icons.Rounded.Check, contentDescription = "Save session")
+                        Icon(TaskMasterIcons.Check, contentDescription = "Save session")
                     }
                 }
             }

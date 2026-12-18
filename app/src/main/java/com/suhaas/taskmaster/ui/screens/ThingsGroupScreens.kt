@@ -6,16 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Archive
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.ViewAgenda
+import com.suhaas.taskmaster.ui.icons.TaskMasterIcons
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -54,7 +45,7 @@ fun AnytimeScreen(
 
     TaskListScreen(
         title = "Anytime",
-        titleIcon = Icons.Rounded.Layers,
+        titleIcon = TaskMasterIcons.Layers,
         titleIconTint = Things3AnytimeTeal,
         tasks = tasks,
         areas = areas,
@@ -86,7 +77,7 @@ fun SomedayScreen(
 
     TaskListScreen(
         title = "Someday",
-        titleIcon = Icons.Rounded.Archive,
+        titleIcon = TaskMasterIcons.Archive,
         titleIconTint = Things3SomedayAmber,
         tasks = tasks,
         areas = areas,
@@ -116,7 +107,7 @@ fun LogbookScreen(
 
     TaskListScreen(
         title = "Logbook",
-        titleIcon = Icons.AutoMirrored.Rounded.MenuBook,
+        titleIcon = TaskMasterIcons.MenuBook,
         titleIconTint = Things3LogbookGreen,
         tasks = tasks,
         allowAdd = false,
@@ -159,7 +150,7 @@ fun AreaScreen(
 
     TaskListScreen(
         title = area?.title ?: "Area",
-        titleIcon = Icons.Rounded.Folder,
+        titleIcon = TaskMasterIcons.Folder,
         titleIconTint = Things3AnytimeTeal,
         tasks = directTasks,
         areas = areas,
@@ -180,7 +171,7 @@ fun AreaScreen(
                 AnimatedIconButton(
                     onClick = { showDeleteAreaDialog = true }
                 ) {
-                    Icon(Icons.Rounded.Delete, contentDescription = "Delete area")
+                    Icon(TaskMasterIcons.Delete, contentDescription = "Delete area")
                 }
             }
         },
@@ -197,7 +188,7 @@ fun AreaScreen(
                         color = MaterialTheme.colorScheme.secondary
                     )
                     TextButton(onClick = { showCreateProjectDialog = true }) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(TaskMasterIcons.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("New Project")
                     }
@@ -315,7 +306,7 @@ fun ProjectScreen(
 
     TaskListScreen(
         title = project?.title ?: "Project",
-        titleIcon = Icons.Rounded.ViewAgenda,
+        titleIcon = TaskMasterIcons.ViewAgenda,
         titleIconTint = Things3Blue,
         tasks = projectTasks,
         areas = areas,
@@ -342,7 +333,7 @@ fun ProjectScreen(
                     }
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
+                        imageVector = TaskMasterIcons.CheckCircle,
                         contentDescription = "Complete project",
                         tint = if (project.status == TaskStatus.COMPLETED) Things3LogbookGreen else MaterialTheme.colorScheme.secondary
                     )
@@ -350,7 +341,7 @@ fun ProjectScreen(
                 AnimatedIconButton(
                     onClick = { showDeleteProjectDialog = true }
                 ) {
-                    Icon(Icons.Rounded.Delete, contentDescription = "Delete project")
+                    Icon(TaskMasterIcons.Delete, contentDescription = "Delete project")
                 }
             }
         },
@@ -373,7 +364,7 @@ fun ProjectScreen(
                             modifier = Modifier.weight(1f)
                         )
                         TextButton(onClick = { showCreateHeadingDialog = true }) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(TaskMasterIcons.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Heading")
                         }
@@ -435,7 +426,7 @@ fun ProjectScreen(
                             modifier = Modifier.size(28.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Close,
+                                imageVector = TaskMasterIcons.Close,
                                 contentDescription = "Delete heading",
                                 modifier = Modifier.size(14.dp),
                                 tint = MaterialTheme.colorScheme.secondary

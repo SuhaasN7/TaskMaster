@@ -2,8 +2,7 @@ package com.suhaas.taskmaster.ui.screens
 
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DateRange
+import com.suhaas.taskmaster.ui.icons.TaskMasterIcons
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,7 +33,7 @@ fun UpcomingScreen(
 
     TaskListScreen(
         title = "Upcoming",
-        titleIcon = Icons.Rounded.DateRange,
+        titleIcon = TaskMasterIcons.DateRange,
         titleIconTint = PriorityHighColor,
         tasks = tasks,
         areas = areas,

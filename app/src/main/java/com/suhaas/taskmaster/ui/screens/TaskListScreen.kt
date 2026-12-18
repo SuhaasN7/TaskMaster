@@ -23,13 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DoneAll
-import androidx.compose.material.icons.rounded.FilterList
-import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material.icons.outlined.Flag
+import com.suhaas.taskmaster.ui.icons.TaskMasterIcons
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -195,7 +189,7 @@ fun TaskListScreen(
                 navigationIcon = {
                     AnimatedIconButton(onClick = onMenuClick) {
                         Icon(
-                            imageVector = Icons.Rounded.Menu,
+                            imageVector = TaskMasterIcons.Menu,
                             contentDescription = "Open menu"
                         )
                     }
@@ -204,7 +198,7 @@ fun TaskListScreen(
                     extraTopBarActions()
                     AnimatedIconButton(onClick = onOpenFocusTimer) {
                         Icon(
-                            imageVector = Icons.Rounded.Timer,
+                            imageVector = TaskMasterIcons.Timer,
                             contentDescription = "Open Focus Timer"
                         )
                     }
@@ -336,7 +330,7 @@ private fun FilterActionButton(
     AnimatedIconButton(onClick = onClick) {
         Box {
             Icon(
-                imageVector = Icons.Rounded.FilterList,
+                imageVector = TaskMasterIcons.FilterList,
                 contentDescription = "Filter by priority",
                 tint = filterIconTint,
                 modifier = Modifier.graphicsLayer {
@@ -409,7 +403,7 @@ private fun ActiveFilterChipBar(
             },
             trailingIcon = {
                 Icon(
-                    imageVector = Icons.Rounded.Close,
+                    imageVector = TaskMasterIcons.Close,
                     contentDescription = "Clear filter",
                     modifier = Modifier.size(16.dp)
                 )
@@ -441,7 +435,7 @@ fun EmptyTaskState(
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(
-                imageVector = if (filteredPriority != null) Icons.Outlined.Flag else Icons.Rounded.DoneAll,
+                imageVector = if (filteredPriority != null) TaskMasterIcons.FlagOutlined else TaskMasterIcons.DoneAll,
                 contentDescription = null,
                 tint = filteredPriority?.displayColor()?.copy(alpha = 0.75f)
                     ?: MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f),

@@ -49,27 +49,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Archive
-import androidx.compose.material.icons.rounded.AttachFile
-import androidx.compose.material.icons.rounded.AudioFile
-import androidx.compose.material.icons.rounded.Checklist
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DateRange
-import androidx.compose.material.icons.rounded.Event
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Inbox
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.NightsStay
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Star
+import com.suhaas.taskmaster.ui.icons.TaskMasterIcons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -681,7 +661,7 @@ fun AddTaskComposerOverlay(
                             }
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Add,
+                            imageVector = TaskMasterIcons.Add,
                             contentDescription = "Add task",
                             tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(26.dp)
@@ -713,7 +693,7 @@ fun AddTaskComposerOverlay(
                                 ) {
                                     TextButton(onClick = { onStageChange(ComposerStage.MINI) }) {
                                         Icon(
-                                            imageVector = Icons.Rounded.ChevronLeft,
+                                            imageVector = TaskMasterIcons.ChevronLeft,
                                             contentDescription = "Back to mini card",
                                             modifier = Modifier.size(20.dp)
                                         )
@@ -951,12 +931,12 @@ fun AddTaskComposerOverlay(
                                             AssistChip(
                                                 onClick = { showScheduleDatePicker = true },
                                                 label = { Text(scheduledEpochDay?.let { "Date: ${formatEpochDay(it)}" } ?: "Pick Date") },
-                                                leadingIcon = { Icon(Icons.Rounded.DateRange, null, Modifier.size(16.dp)) }
+                                                leadingIcon = { Icon(TaskMasterIcons.DateRange, null, Modifier.size(16.dp)) }
                                             )
                                             AssistChip(
                                                 onClick = { showScheduleTimePicker = true },
                                                 label = { Text(scheduledTimeMinutes?.let { formatTimeMinutes(it) } ?: "Set Time") },
-                                                leadingIcon = { Icon(Icons.Rounded.Schedule, null, Modifier.size(16.dp)) }
+                                                leadingIcon = { Icon(TaskMasterIcons.Schedule, null, Modifier.size(16.dp)) }
                                             )
                                             if (scheduledTimeMinutes != null) {
                                                 AssistChip(
@@ -970,7 +950,7 @@ fun AddTaskComposerOverlay(
                                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                                     AccordionDetailRow(
-                                        icon = Icons.Rounded.Event,
+                                        icon = TaskMasterIcons.Event,
                                         iconTint = Things3DeadlineRed,
                                         label = "Deadline",
                                         value = deadlineEpochDay?.let { formatEpochDay(it) } ?: "None",
@@ -997,7 +977,7 @@ fun AddTaskComposerOverlay(
                                             AssistChip(
                                                 onClick = { showDeadlinePicker = true },
                                                 label = { Text("Pick Date") },
-                                                leadingIcon = { Icon(Icons.Rounded.DateRange, null, Modifier.size(16.dp)) }
+                                                leadingIcon = { Icon(TaskMasterIcons.DateRange, null, Modifier.size(16.dp)) }
                                             )
                                         }
                                     }
@@ -1012,7 +992,7 @@ fun AddTaskComposerOverlay(
                                         if (recurrenceRule.interval == 1) freq else "Every ${recurrenceRule.interval} ${intervalUnit(recurrenceRule.frequency, recurrenceRule.interval)}"
                                     }
                                     AccordionDetailRow(
-                                        icon = Icons.Rounded.Repeat,
+                                        icon = TaskMasterIcons.Repeat,
                                         iconTint = Things3EveningIndigo,
                                         label = "Repeat",
                                         value = repeatSummary,
@@ -1167,7 +1147,7 @@ fun AddTaskComposerOverlay(
                                         }
                                     }
                                     AccordionDetailRow(
-                                        icon = Icons.Rounded.Folder,
+                                        icon = TaskMasterIcons.Folder,
                                         iconTint = Things3AnytimeTeal,
                                         label = "Belongs To",
                                         value = belongsLabel,
@@ -1239,7 +1219,7 @@ fun AddTaskComposerOverlay(
                                 // Group 3: Reminder · Subtasks · Attachments
                                 GroupedDetailsCard {
                                     AccordionDetailRow(
-                                        icon = Icons.Rounded.NotificationsActive,
+                                        icon = TaskMasterIcons.NotificationsActive,
                                         iconTint = Things3SomedayAmber,
                                         label = "Reminder",
                                         value = if (draftReminders.isEmpty()) "None" else "${draftReminders.size} set",
@@ -1291,7 +1271,7 @@ fun AddTaskComposerOverlay(
                                                     .padding(top = 6.dp)
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Rounded.NotificationsActive,
+                                                    imageVector = TaskMasterIcons.NotificationsActive,
                                                     contentDescription = null,
                                                     tint = MaterialTheme.colorScheme.primary,
                                                     modifier = Modifier.size(16.dp)
@@ -1306,7 +1286,7 @@ fun AddTaskComposerOverlay(
                                                     onClick = { draftReminders = draftReminders.filterIndexed { i, _ -> i != idx } },
                                                     modifier = Modifier.size(28.dp)
                                                 ) {
-                                                    Icon(Icons.Rounded.Close, contentDescription = "Remove reminder", modifier = Modifier.size(16.dp))
+                                                    Icon(TaskMasterIcons.Close, contentDescription = "Remove reminder", modifier = Modifier.size(16.dp))
                                                 }
                                             }
                                         }
@@ -1315,7 +1295,7 @@ fun AddTaskComposerOverlay(
                                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                                     AccordionDetailRow(
-                                        icon = Icons.Rounded.Checklist,
+                                        icon = TaskMasterIcons.Checklist,
                                         iconTint = Things3Blue,
                                         label = "Subtasks",
                                         value = if (draftSubtasks.isEmpty()) "Add" else "${draftSubtasks.size} items",
@@ -1347,7 +1327,7 @@ fun AddTaskComposerOverlay(
                                                     onClick = { draftSubtasks = draftSubtasks.filterIndexed { i, _ -> i != idx } },
                                                     modifier = Modifier.size(28.dp)
                                                 ) {
-                                                    Icon(Icons.Rounded.Close, contentDescription = "Remove subtask", modifier = Modifier.size(16.dp))
+                                                    Icon(TaskMasterIcons.Close, contentDescription = "Remove subtask", modifier = Modifier.size(16.dp))
                                                 }
                                             }
                                         }
@@ -1383,7 +1363,7 @@ fun AddTaskComposerOverlay(
                                                     }
                                                 }
                                             ) {
-                                                Icon(Icons.Rounded.Add, contentDescription = "Add subtask")
+                                                Icon(TaskMasterIcons.Add, contentDescription = "Add subtask")
                                             }
                                         }
                                     }
@@ -1391,7 +1371,7 @@ fun AddTaskComposerOverlay(
                                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                                     AccordionDetailRow(
-                                        icon = Icons.Rounded.AttachFile,
+                                        icon = TaskMasterIcons.AttachFile,
                                         iconTint = MaterialTheme.colorScheme.secondary,
                                         label = "Attachments",
                                         value = if (draftAttachments.isEmpty()) "File / Link" else "${draftAttachments.size} added",
@@ -1403,12 +1383,12 @@ fun AddTaskComposerOverlay(
                                     ) {
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             OutlinedButton(onClick = { openDocumentLauncher.launch(arrayOf("*/*")) }) {
-                                                Icon(Icons.Rounded.AttachFile, null, Modifier.size(16.dp))
+                                                Icon(TaskMasterIcons.AttachFile, null, Modifier.size(16.dp))
                                                 Spacer(Modifier.width(6.dp))
                                                 Text("Add File")
                                             }
                                             OutlinedButton(onClick = { showLinkDialog = true }) {
-                                                Icon(Icons.Rounded.Link, null, Modifier.size(16.dp))
+                                                Icon(TaskMasterIcons.Link, null, Modifier.size(16.dp))
                                                 Spacer(Modifier.width(6.dp))
                                                 Text("Add Link")
                                             }
@@ -1422,10 +1402,10 @@ fun AddTaskComposerOverlay(
                                             ) {
                                                 Icon(
                                                     imageVector = when (att.type) {
-                                                        AttachmentType.IMAGE -> Icons.Rounded.Image
-                                                        AttachmentType.AUDIO -> Icons.Rounded.AudioFile
-                                                        AttachmentType.LINK -> Icons.Rounded.Link
-                                                        AttachmentType.FILE -> Icons.Rounded.AttachFile
+                                                        AttachmentType.IMAGE -> TaskMasterIcons.Image
+                                                        AttachmentType.AUDIO -> TaskMasterIcons.AudioFile
+                                                        AttachmentType.LINK -> TaskMasterIcons.Link
+                                                        AttachmentType.FILE -> TaskMasterIcons.AttachFile
                                                     },
                                                     contentDescription = null,
                                                     tint = MaterialTheme.colorScheme.primary,
@@ -1443,7 +1423,7 @@ fun AddTaskComposerOverlay(
                                                     onClick = { draftAttachments = draftAttachments.filterIndexed { i, _ -> i != idx } },
                                                     modifier = Modifier.size(28.dp)
                                                 ) {
-                                                    Icon(Icons.Rounded.Close, contentDescription = "Remove attachment", modifier = Modifier.size(16.dp))
+                                                    Icon(TaskMasterIcons.Close, contentDescription = "Remove attachment", modifier = Modifier.size(16.dp))
                                                 }
                                             }
                                         }
@@ -1492,7 +1472,7 @@ fun AddTaskComposerOverlay(
                                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.Add,
+                                                imageVector = TaskMasterIcons.Add,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(16.dp)
@@ -1747,7 +1727,7 @@ private fun AccordionDetailRow(
             )
             Spacer(Modifier.width(4.dp))
             Icon(
-                imageVector = Icons.Rounded.ExpandMore,
+                imageVector = TaskMasterIcons.ExpandMore,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.secondary,
                 modifier = Modifier
@@ -1772,10 +1752,10 @@ private fun AccordionDetailRow(
 }
 
 private fun bucketIcon(bucket: ScheduleBucket): ImageVector = when (bucket) {
-    ScheduleBucket.INBOX -> Icons.Rounded.Inbox
-    ScheduleBucket.TODAY -> Icons.Rounded.Star
-    ScheduleBucket.EVENING -> Icons.Rounded.NightsStay
-    ScheduleBucket.SCHEDULED -> Icons.Rounded.DateRange
-    ScheduleBucket.ANYTIME -> Icons.Rounded.Layers
-    ScheduleBucket.SOMEDAY -> Icons.Rounded.Archive
+    ScheduleBucket.INBOX -> TaskMasterIcons.Inbox
+    ScheduleBucket.TODAY -> TaskMasterIcons.Star
+    ScheduleBucket.EVENING -> TaskMasterIcons.NightsStay
+    ScheduleBucket.SCHEDULED -> TaskMasterIcons.DateRange
+    ScheduleBucket.ANYTIME -> TaskMasterIcons.Layers
+    ScheduleBucket.SOMEDAY -> TaskMasterIcons.Archive
 }

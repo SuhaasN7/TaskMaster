@@ -1,7 +1,6 @@
 package com.suhaas.taskmaster.ui.screens
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Inbox
+import com.suhaas.taskmaster.ui.icons.TaskMasterIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -24,7 +23,7 @@ fun InboxScreen(
 
     TaskListScreen(
         title = "Inbox",
-        titleIcon = Icons.Rounded.Inbox,
+        titleIcon = TaskMasterIcons.Inbox,
         titleIconTint = Things3Blue,
         tasks = tasks,
         areas = areas,

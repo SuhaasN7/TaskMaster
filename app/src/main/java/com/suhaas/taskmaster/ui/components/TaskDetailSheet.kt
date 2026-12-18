@@ -20,23 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AttachFile
-import androidx.compose.material.icons.rounded.AudioFile
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DateRange
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Event
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Timer
+import com.suhaas.taskmaster.ui.icons.TaskMasterIcons
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -270,7 +254,7 @@ fun TaskDetailSheet(
                             modifier = Modifier.size(32.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Close,
+                                imageVector = TaskMasterIcons.Close,
                                 contentDescription = "Remove subtask",
                                 modifier = Modifier.size(16.dp),
                                 tint = MaterialTheme.colorScheme.secondary
@@ -307,7 +291,7 @@ fun TaskDetailSheet(
                             }
                         }
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = "Add subtask")
+                        Icon(TaskMasterIcons.Add, contentDescription = "Add subtask")
                     }
                 }
             }
@@ -354,7 +338,7 @@ fun TaskDetailSheet(
                             )
                         },
                         leadingIcon = {
-                            Icon(Icons.Rounded.DateRange, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(TaskMasterIcons.DateRange, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
                     )
                     AssistChip(
@@ -366,7 +350,7 @@ fun TaskDetailSheet(
                             )
                         },
                         leadingIcon = {
-                            Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(TaskMasterIcons.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
                     )
                     if (task.scheduledTimeMinutes != null) {
@@ -384,7 +368,7 @@ fun TaskDetailSheet(
                             )
                         },
                         leadingIcon = {
-                            Icon(Icons.Rounded.Event, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(TaskMasterIcons.Event, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
                     )
                     if (task.deadlineEpochDay != null) {
@@ -413,7 +397,7 @@ fun TaskDetailSheet(
                         onClick = { showAreaProjectMenu = true },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(TaskMasterIcons.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(originText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -528,7 +512,7 @@ fun TaskDetailSheet(
                             },
                             label = { Text(label) },
                             leadingIcon = if (mode != RecurrenceMode.NONE) {
-                                { Icon(Icons.Rounded.Repeat, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                { Icon(TaskMasterIcons.Repeat, contentDescription = null, modifier = Modifier.size(16.dp)) }
                             } else {
                                 null
                             }
@@ -667,7 +651,7 @@ fun TaskDetailSheet(
                             .padding(top = 6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.NotificationsActive,
+                            imageVector = TaskMasterIcons.NotificationsActive,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
@@ -682,7 +666,7 @@ fun TaskDetailSheet(
                             onClick = { onDeleteReminder(reminder) },
                             modifier = Modifier.size(32.dp)
                         ) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Remove reminder", modifier = Modifier.size(16.dp))
+                            Icon(TaskMasterIcons.Close, contentDescription = "Remove reminder", modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -694,14 +678,14 @@ fun TaskDetailSheet(
                     OutlinedButton(
                         onClick = { openDocumentLauncher.launch(arrayOf("*/*")) }
                     ) {
-                        Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(TaskMasterIcons.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Add File")
                     }
                     OutlinedButton(
                         onClick = { showLinkDialog = true }
                     ) {
-                        Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(TaskMasterIcons.Link, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Add Link")
                     }
@@ -718,10 +702,10 @@ fun TaskDetailSheet(
                     ) {
                         Icon(
                             imageVector = when (attachment.type) {
-                                AttachmentType.IMAGE -> Icons.Rounded.Image
-                                AttachmentType.AUDIO -> Icons.Rounded.AudioFile
-                                AttachmentType.LINK -> Icons.Rounded.Link
-                                AttachmentType.FILE -> Icons.Rounded.AttachFile
+                                AttachmentType.IMAGE -> TaskMasterIcons.Image
+                                AttachmentType.AUDIO -> TaskMasterIcons.AudioFile
+                                AttachmentType.LINK -> TaskMasterIcons.Link
+                                AttachmentType.FILE -> TaskMasterIcons.AttachFile
                             },
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
@@ -739,7 +723,7 @@ fun TaskDetailSheet(
                             onClick = { onDeleteAttachment(attachment) },
                             modifier = Modifier.size(32.dp)
                         ) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Delete attachment", modifier = Modifier.size(16.dp))
+                            Icon(TaskMasterIcons.Close, contentDescription = "Delete attachment", modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -753,7 +737,7 @@ fun TaskDetailSheet(
                         modifier = Modifier.padding(bottom = 6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Timer,
+                            imageVector = TaskMasterIcons.Timer,
                             contentDescription = null,
                             tint = Things3AnytimeTeal,
                             modifier = Modifier.size(18.dp)
@@ -775,7 +759,7 @@ fun TaskDetailSheet(
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = Things3PomodoroCoral)
                     ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(TaskMasterIcons.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Pomodoro 25m")
                     }
@@ -785,7 +769,7 @@ fun TaskDetailSheet(
                             onStartTimer(TimeTrackingMode.STOPWATCH, PomodoroPhase.FREE_TRACK, null)
                         }
                     ) {
-                        Icon(Icons.Rounded.Timer, contentDescription = null, modifier = Modifier.size(16.dp), tint = Things3Blue)
+                        Icon(TaskMasterIcons.Timer, contentDescription = null, modifier = Modifier.size(16.dp), tint = Things3Blue)
                         Spacer(Modifier.width(4.dp))
                         Text("Stopwatch")
                     }
@@ -805,7 +789,7 @@ fun TaskDetailSheet(
                         onCancelTask(merged)
                     }
                 ) {
-                    Icon(Icons.Rounded.Block, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(TaskMasterIcons.Block, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(if (task.status == TaskStatus.CANCELED) "Reopen" else "Cancel To-Do")
                 }
@@ -817,7 +801,7 @@ fun TaskDetailSheet(
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = PriorityHighColor)
                 ) {
-                    Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(TaskMasterIcons.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Delete")
                 }

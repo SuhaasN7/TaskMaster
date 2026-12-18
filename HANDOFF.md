@@ -37,7 +37,7 @@ All core reliability, data-safety, reminder, timer, dark-mode, and build issues 
 ## 2. UI/UX Overhaul Progress
 
 - **App Icon (Concept D — Task Bars + Focus Crest)**: Completed and wired into `ic_launcher_background.xml`, `ic_launcher_foreground.xml`, `ic_launcher_monochrome.xml` (Android 13+ Material You themed icon), `mipmap-anydpi/`, and all 5 legacy WebP mipmap densities (`mdpi`–`xxxhdpi`).
-- **Rounded UI Icons**: Migrated all in-app Material icons across 9 UI files from sharp `Icons.Default.*` to `Icons.Rounded.*` / `Icons.AutoMirrored.Rounded.*` (keeping `Icons.Outlined.Flag` for `Priority.NONE`).
+- **Custom Rounded UI Icons (`TaskMasterIcons.kt`)**: Replaced all 35 legacy Material 2 `Icons.Rounded.*` / `Icons.Outlined.*` glyphs across all 10 UI files (and `ic_notification.xml`) with custom crisp 24dp rounded-stroke / soft-corner Compose `ImageVector` icons (`StrokeCap.Round`, `StrokeJoin.Round`, `4dp` rounded corners) matching the design previews, and removed the heavy `material-icons-extended` dependency.
 - **3-Stage Progressive FAB Composer (`AddTaskComposerOverlay.kt`)**: Implemented and wired into `TaskListScreen` and all task screens:
   - **Stage 0 (`+` FAB)** → morphs smoothly into **Stage 1 (Mini Floating Card)** riding above the keyboard (`imePadding()`) with `Title`, tiny current-bucket pill (`Inbox` / `★ Today`), `Notes`, `＋ Add details`, and `Save`.
   - **Stage 1 → Stage 2 (Full-Screen Composer)** → dismisses keyboard and expands into heading-free Style A grouped cards (`When`, `Deadline`, `Repeat` · `Priority`, `Belongs To` · `Reminder`, `Subtasks`, `Attachments`) with smooth inline accordion expand and `‹ Mini` / `Save` top bar.

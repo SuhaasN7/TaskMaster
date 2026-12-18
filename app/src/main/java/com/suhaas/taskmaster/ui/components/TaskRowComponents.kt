@@ -16,21 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Notes
-import androidx.compose.material.icons.rounded.AttachFile
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Checklist
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Event
-import androidx.compose.material.icons.rounded.Flag
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material.icons.outlined.Flag
+import com.suhaas.taskmaster.ui.icons.TaskMasterIcons
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -62,7 +48,7 @@ import com.suhaas.taskmaster.ui.theme.Things3TodayYellow
 import java.time.LocalDate
 
 fun Priority.flagIcon(): ImageVector =
-    if (this == Priority.NONE) Icons.Outlined.Flag else Icons.Rounded.Flag
+    if (this == Priority.NONE) TaskMasterIcons.FlagOutlined else TaskMasterIcons.Flag
 
 @Composable
 fun Priority.displayColor(): Color = when (this) {
@@ -144,7 +130,7 @@ fun SwipeableTaskRow(
             ) {
                 if (dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart) {
                     Icon(
-                        imageVector = Icons.Rounded.Delete,
+                        imageVector = TaskMasterIcons.Delete,
                         contentDescription = null,
                         tint = PriorityHighColor,
                         modifier = Modifier.graphicsLayer {
@@ -268,7 +254,7 @@ private fun TaskRowContent(
                         val originLabel = task.project?.title ?: task.area?.title
                         if (originLabel != null) {
                             MetadataBadge(
-                                icon = Icons.Rounded.Folder,
+                                icon = TaskMasterIcons.Folder,
                                 text = originLabel,
                                 tint = MaterialTheme.colorScheme.primary
                             )
@@ -279,7 +265,7 @@ private fun TaskRowContent(
                         val timeText = task.scheduledTimeMinutes?.let { formatTimeMinutes(it) }.orEmpty()
                         val combined = listOf(dateText, timeText).filter { it.isNotEmpty() }.joinToString(" · ")
                         MetadataBadge(
-                            icon = Icons.Rounded.Schedule,
+                            icon = TaskMasterIcons.Schedule,
                             text = combined,
                             tint = MaterialTheme.colorScheme.secondary
                         )
@@ -287,7 +273,7 @@ private fun TaskRowContent(
                     if (task.deadlineEpochDay != null) {
                         val isOverdue = !isFinished && task.deadlineEpochDay < LocalDate.now().toEpochDay()
                         MetadataBadge(
-                            icon = Icons.Rounded.Event,
+                            icon = TaskMasterIcons.Event,
                             text = "Due ${formatEpochDay(task.deadlineEpochDay)}",
                             tint = if (isOverdue) Things3DeadlineRed else MaterialTheme.colorScheme.secondary
                         )
@@ -295,42 +281,42 @@ private fun TaskRowContent(
                     if (task.subtasks.isNotEmpty()) {
                         val done = task.subtasks.count { it.isCompleted }
                         MetadataBadge(
-                            icon = Icons.Rounded.Checklist,
+                            icon = TaskMasterIcons.Checklist,
                             text = "$done/${task.subtasks.size}",
                             tint = MaterialTheme.colorScheme.secondary
                         )
                     }
                     if (task.recurrenceRule.isRecurring) {
                         MetadataBadge(
-                            icon = Icons.Rounded.Repeat,
+                            icon = TaskMasterIcons.Repeat,
                             text = "",
                             tint = MaterialTheme.colorScheme.secondary
                         )
                     }
                     if (task.notes.isNotBlank()) {
                         MetadataBadge(
-                            icon = Icons.AutoMirrored.Rounded.Notes,
+                            icon = TaskMasterIcons.Notes,
                             text = "",
                             tint = MaterialTheme.colorScheme.secondary
                         )
                     }
                     if (task.reminders.any { it.isEnabled && !it.isTriggered }) {
                         MetadataBadge(
-                            icon = Icons.Rounded.NotificationsActive,
+                            icon = TaskMasterIcons.NotificationsActive,
                             text = "",
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
                     if (task.attachments.isNotEmpty()) {
                         MetadataBadge(
-                            icon = Icons.Rounded.AttachFile,
+                            icon = TaskMasterIcons.AttachFile,
                             text = "${task.attachments.size}",
                             tint = MaterialTheme.colorScheme.secondary
                         )
                     }
                     if (task.totalTrackedSeconds > 0) {
                         MetadataBadge(
-                            icon = Icons.Rounded.Timer,
+                            icon = TaskMasterIcons.Timer,
                             text = formatCompactDuration(task.totalTrackedSeconds),
                             tint = Things3AnytimeTeal
                         )
@@ -380,7 +366,7 @@ private fun TaskRowContent(
                 modifier = Modifier.size(36.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
+                    imageVector = TaskMasterIcons.PlayArrow,
                     contentDescription = "Start focus timer",
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp)
@@ -487,7 +473,7 @@ fun AnimatedSelectedCheckIcon(isSelected: Boolean) {
         exit = scaleOut() + fadeOut(TaskMasterMotion.emphasizedTween(100))
     ) {
         Icon(
-            imageVector = Icons.Rounded.Check,
+            imageVector = TaskMasterIcons.Check,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary
         )

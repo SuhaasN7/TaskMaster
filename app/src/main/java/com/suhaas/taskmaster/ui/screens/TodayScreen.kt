@@ -6,9 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.NightsStay
-import androidx.compose.material.icons.rounded.Star
+import com.suhaas.taskmaster.ui.icons.TaskMasterIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,7 +44,7 @@ fun TodayScreen(
 
     TaskListScreen(
         title = "Today",
-        titleIcon = Icons.Rounded.Star,
+        titleIcon = TaskMasterIcons.Star,
         titleIconTint = Things3TodayYellow,
         tasks = combinedTasks,
         areas = areas,
@@ -107,7 +105,7 @@ fun TodayScreen(
                             .padding(top = 18.dp, bottom = 6.dp, start = 4.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.NightsStay,
+                            imageVector = TaskMasterIcons.NightsStay,
                             contentDescription = null,
                             tint = Things3EveningIndigo,
                             modifier = Modifier.size(18.dp)
