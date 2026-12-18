@@ -70,6 +70,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,6 +81,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.SpanStyle
@@ -92,6 +94,7 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.suhaas.taskmaster.domain.model.Area
 import com.suhaas.taskmaster.domain.model.AttachmentType
@@ -352,32 +355,63 @@ fun AddTaskComposerOverlay(
         closeToFab()
     }
 
-    // Track stage transitions for clean focus, keyboard, and draft lifecycle
+    // Synchronize FAB -> MINI visual morph with the first frame of the keyboard rising so the
+    // mini card and keyboard appear together in one fluid motion (with a short fallback timeout
+    // in case a hardware keyboard is connected and no soft IME appears).
+    val density = LocalDensity.current
+    val imeBottomPx = WindowInsets.ime.getBottom(density)
+    val navBarBottomPx = WindowInsets.navigationBars.getBottom(density)
+
     var previousStage by remember { mutableStateOf(stage) }
+    var miniVisualReady by remember { mutableStateOf(stage != ComposerStage.FAB) }
+
     LaunchedEffect(stage) {
         when (stage) {
             ComposerStage.FAB -> {
+                miniVisualReady = false
                 focusManager.clearFocus()
                 keyboardController?.hide()
-                delay(260L)
+                delay(280L)
                 if (stage == ComposerStage.FAB) {
                     resetDraft()
                 }
             }
             ComposerStage.MINI -> {
-                if (previousStage == ComposerStage.FAB) {
+                val comingFromFab = previousStage == ComposerStage.FAB
+                if (comingFromFab) {
                     resetDraft()
+                    miniVisualReady = false
+                } else {
+                    miniVisualReady = true
                 }
-                delay(180L)
+                // Wait a single frame for BasicTextField to attach, then immediately focus & show IME
+                withFrameNanos { }
                 runCatching { titleFocusRequester.requestFocus() }
                 keyboardController?.show()
+                if (comingFromFab) {
+                    delay(150L)
+                    miniVisualReady = true
+                }
             }
             ComposerStage.FULL -> {
+                miniVisualReady = true
                 focusManager.clearFocus()
                 keyboardController?.hide()
             }
         }
         previousStage = stage
+    }
+
+    LaunchedEffect(stage, imeBottomPx) {
+        if (stage == ComposerStage.MINI && !miniVisualReady && imeBottomPx > 0) {
+            miniVisualReady = true
+        }
+    }
+
+    val visualStage = if (stage == ComposerStage.MINI && !miniVisualReady) {
+        ComposerStage.FAB
+    } else {
+        stage
     }
 
     // Native Android Back gesture: FULL -> MINI -> FAB
@@ -497,18 +531,18 @@ fun AddTaskComposerOverlay(
     }
 
     val scrimAlpha by animateFloatAsState(
-        targetValue = when (stage) {
+        targetValue = when (visualStage) {
             ComposerStage.FAB -> 0f
             ComposerStage.MINI -> 0.50f
             ComposerStage.FULL -> 0.65f
         },
-        animationSpec = TaskMasterMotion.emphasizedTween(300),
+        animationSpec = TaskMasterMotion.emphasizedTween(280),
         label = "composerScrimAlpha"
     )
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+        val navBarBottom = with(density) { navBarBottomPx.toDp() }
+        val imeBottom = with(density) { imeBottomPx.toDp() }
         val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
         // Dimmed backdrop scrim (tap outside in MINI stage to collapse back to FAB)
@@ -537,82 +571,85 @@ fun AddTaskComposerOverlay(
         val maxSafeMiniHeight = (maxHeight - imeBottom - statusTop - 28.dp).coerceAtLeast(164.dp)
         val resolvedMiniHeight = desiredMiniHeight.coerceAtMost(maxSafeMiniHeight)
 
+        val morphDurationMs = if (visualStage == ComposerStage.FULL || previousStage == ComposerStage.FULL) 320 else 280
         val containerWidth by animateDpAsState(
-            targetValue = when (stage) {
+            targetValue = when (visualStage) {
                 ComposerStage.FAB -> 56.dp
                 ComposerStage.MINI -> (maxWidth - 24.dp).coerceAtLeast(240.dp)
                 ComposerStage.FULL -> maxWidth
             },
-            animationSpec = TaskMasterMotion.emphasizedTween(340),
+            animationSpec = TaskMasterMotion.emphasizedTween(morphDurationMs),
             label = "composerWidth"
         )
         val containerHeight by animateDpAsState(
-            targetValue = when (stage) {
+            targetValue = when (visualStage) {
                 ComposerStage.FAB -> 56.dp
                 ComposerStage.MINI -> resolvedMiniHeight
                 ComposerStage.FULL -> maxHeight
             },
-            animationSpec = TaskMasterMotion.emphasizedTween(340),
+            animationSpec = TaskMasterMotion.emphasizedTween(morphDurationMs),
             label = "composerHeight"
         )
         val containerEndPadding by animateDpAsState(
-            targetValue = when (stage) {
+            targetValue = when (visualStage) {
                 ComposerStage.FAB -> 16.dp
                 ComposerStage.MINI -> 12.dp
                 ComposerStage.FULL -> 0.dp
             },
-            animationSpec = TaskMasterMotion.emphasizedTween(340),
+            animationSpec = TaskMasterMotion.emphasizedTween(morphDurationMs),
             label = "composerEndPad"
         )
-        val containerBottomPadding by animateDpAsState(
-            targetValue = when (stage) {
-                ComposerStage.FAB -> 16.dp + navBarBottom
-                ComposerStage.MINI -> maxOf(16.dp + navBarBottom, 12.dp + imeBottom)
-                ComposerStage.FULL -> 0.dp
-            },
+        // Drive IME bottom offset directly (no double-animation lag!) so the mini card stays
+        // frame-locked 12dp above the rising/falling soft keyboard, while smoothly interpolating
+        // to 0dp when expanding to FULL screen.
+        val fullProgress by animateFloatAsState(
+            targetValue = if (visualStage == ComposerStage.FULL) 1f else 0f,
             animationSpec = TaskMasterMotion.emphasizedTween(320),
-            label = "composerBottomPad"
+            label = "composerFullProgress"
         )
+        val liveImeAdjustedBottom = maxOf(16.dp + navBarBottom, 12.dp + imeBottom)
+        val containerBottomPadding = lerp(liveImeAdjustedBottom, 0.dp, fullProgress)
+
         val containerCorner by animateDpAsState(
-            targetValue = when (stage) {
+            targetValue = when (visualStage) {
                 ComposerStage.FAB -> 28.dp
                 ComposerStage.MINI -> 22.dp
                 ComposerStage.FULL -> 0.dp
             },
-            animationSpec = TaskMasterMotion.emphasizedTween(320),
+            animationSpec = TaskMasterMotion.emphasizedTween(morphDurationMs),
             label = "composerCorner"
         )
         val containerColor by animateColorAsState(
-            targetValue = when (stage) {
+            targetValue = when (visualStage) {
                 ComposerStage.FAB -> MaterialTheme.colorScheme.primary
                 ComposerStage.MINI -> MaterialTheme.colorScheme.surface
                 ComposerStage.FULL -> MaterialTheme.colorScheme.background
             },
-            animationSpec = TaskMasterMotion.emphasizedTween(280),
+            animationSpec = TaskMasterMotion.emphasizedTween(260),
             label = "composerBg"
         )
         val containerElevation by animateDpAsState(
-            targetValue = when (stage) {
+            targetValue = when (visualStage) {
                 ComposerStage.FAB -> 6.dp
                 ComposerStage.MINI -> 14.dp
                 ComposerStage.FULL -> 0.dp
             },
-            animationSpec = TaskMasterMotion.emphasizedTween(280),
+            animationSpec = TaskMasterMotion.emphasizedTween(260),
             label = "composerElev"
         )
         val plusAlpha by animateFloatAsState(
-            targetValue = if (stage == ComposerStage.FAB) 1f else 0f,
-            animationSpec = TaskMasterMotion.emphasizedTween(140),
+            targetValue = if (visualStage == ComposerStage.FAB) 1f else 0f,
+            animationSpec = TaskMasterMotion.emphasizedTween(130),
             label = "fabPlusAlpha"
         )
         val plusRotation by animateFloatAsState(
-            targetValue = if (stage == ComposerStage.FAB) 0f else 90f,
+            targetValue = if (visualStage == ComposerStage.FAB) 0f else 90f,
             animationSpec = TaskMasterMotion.emphasizedTween(220),
             label = "fabPlusRot"
         )
         val contentAlpha by animateFloatAsState(
-            targetValue = if (stage == ComposerStage.FAB) 0f else 1f,
-            animationSpec = TaskMasterMotion.emphasizedTween(220),
+            targetValue = if (visualStage == ComposerStage.FAB) 0f else 1f,
+            animationSpec = TaskMasterMotion.emphasizedTween(200),
             label = "composerContentAlpha"
         )
 
@@ -623,7 +660,7 @@ fun AddTaskComposerOverlay(
             color = containerColor,
             shape = RoundedCornerShape(containerCorner),
             shadowElevation = containerElevation,
-            border = if (stage == ComposerStage.MINI) {
+            border = if (visualStage == ComposerStage.MINI) {
                 BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
             } else {
                 null
