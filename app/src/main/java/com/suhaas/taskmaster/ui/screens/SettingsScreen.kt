@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.suhaas.taskmaster.domain.model.AppThemeMode
+import com.suhaas.taskmaster.domain.model.CompletionSoundStyle
 import com.suhaas.taskmaster.domain.model.DefaultStartScreen
 import com.suhaas.taskmaster.domain.model.StartOfWeekPreference
 import com.suhaas.taskmaster.domain.model.TimeFormatPreference
@@ -309,6 +310,41 @@ fun SettingsScreen(
                         subtitle = "Fit more tasks on screen at once",
                         checked = prefs.compactTaskRows,
                         onCheckedChange = viewModel::setCompactTaskRows
+                    )
+                }
+
+                // Group 1.5: Sound & Haptics (Synthesized PCM Micro-Delights)
+                GroupedDetailsCard {
+                    SettingsChoiceSection(
+                        icon = TaskMasterIcons.VolumeUp,
+                        iconTint = themedAccent(Things3LogbookGreen),
+                        title = "Task Complete Sound",
+                        subtitle = "Tap a sound to preview · Respects Silent mode"
+                    ) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CompletionSoundStyle.entries.forEach { style ->
+                                ComposerPillChip(
+                                    label = style.label,
+                                    selected = prefs.completionSoundStyle == style,
+                                    accentColor = themedAccent(Things3LogbookGreen),
+                                    onClick = { viewModel.setCompletionSoundStyle(style) }
+                                )
+                            }
+                        }
+                    }
+
+                    InsetRowDivider()
+
+                    SettingsToggleRow(
+                        icon = TaskMasterIcons.Vibration,
+                        iconTint = themedAccent(Things3AnytimeTeal),
+                        title = "Haptic Feedback",
+                        subtitle = "Subtle tactile vibrations on complete, delete & drag",
+                        checked = prefs.hapticsEnabled,
+                        onCheckedChange = viewModel::setHapticsEnabled
                     )
                 }
 

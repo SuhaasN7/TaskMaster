@@ -723,4 +723,99 @@ object TaskMasterIcons {
             }
         }
     }
+
+    val VolumeUp: ImageVector by lazy {
+        icon("VolumeUp") {
+            strokePath(width = 2.0f) {
+                moveTo(4.2f, 9.6f)
+                lineTo(7.8f, 9.6f)
+                lineTo(12.2f, 5.8f)
+                lineTo(12.2f, 18.2f)
+                lineTo(7.8f, 14.4f)
+                lineTo(4.2f, 14.4f)
+                close()
+                moveTo(15.6f, 9.1f)
+                arcTo(4.2f, 4.2f, 0f, false, true, 15.6f, 14.9f)
+                moveTo(18.2f, 6.8f)
+                arcTo(7.2f, 7.2f, 0f, false, true, 18.2f, 17.2f)
+            }
+        }
+    }
+
+    val Vibration: ImageVector by lazy {
+        icon("Vibration") {
+            strokePath(width = 2.0f) {
+                roundedRect(7.5f, 4.5f, 16.5f, 19.5f, 2.5f)
+            }
+            strokePath(width = 2.0f) {
+                moveTo(4.5f, 8.2f)
+                lineTo(4.5f, 15.8f)
+                moveTo(19.5f, 8.2f)
+                lineTo(19.5f, 15.8f)
+                moveTo(2f, 10.2f)
+                lineTo(2f, 13.8f)
+                moveTo(22f, 10.2f)
+                lineTo(22f, 13.8f)
+            }
+        }
+    }
+
+    val Restore: ImageVector by lazy {
+        icon("Restore") {
+            strokePath(width = 2.0f) {
+                moveTo(4.6f, 7.2f)
+                lineTo(4.6f, 11.4f)
+                lineTo(8.8f, 11.4f)
+                moveTo(5.1f, 11.1f)
+                arcTo(7.4f, 7.4f, 0f, true, true, 7.2f, 17.6f)
+            }
+        }
+    }
+
+    val SelectMultiple: ImageVector by lazy {
+        icon("SelectMultiple") {
+            strokePath(width = 2.0f) {
+                roundedRect(4f, 4f, 15.5f, 15.5f, 3.2f)
+            }
+            strokePath(width = 2.0f) {
+                moveTo(7.4f, 9.9f)
+                lineTo(9.4f, 11.9f)
+                lineTo(12.6f, 8.1f)
+                moveTo(8.5f, 19.5f)
+                lineTo(16.8f, 19.5f)
+                arcTo(2.7f, 2.7f, 0f, false, false, 19.5f, 16.8f)
+                lineTo(19.5f, 8.5f)
+            }
+        }
+    }
+
+    val Sparkles: ImageVector by lazy {
+        icon("Sparkles") {
+            softFilledPath(strokeWidth = 1.4f) {
+                moveTo(12f, 3.2f)
+                lineTo(13.9f, 9.1f)
+                lineTo(19.8f, 11f)
+                lineTo(13.9f, 12.9f)
+                lineTo(12f, 18.8f)
+                lineTo(10.1f, 12.9f)
+                lineTo(4.2f, 11f)
+                lineTo(10.1f, 9.1f)
+                close()
+            }
+            filledPath {
+                circle(18.5f, 5.5f, 1.3f)
+                circle(6.0f, 17.5f, 1.1f)
+            }
+        }
+    }
+
+    val MoreHoriz: ImageVector by lazy {
+        icon("MoreHoriz") {
+            filledPath {
+                circle(6f, 12f, 1.75f)
+                circle(12f, 12f, 1.75f)
+                circle(18f, 12f, 1.75f)
+            }
+        }
+    }
 }

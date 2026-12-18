@@ -2,11 +2,13 @@ package com.suhaas.taskmaster.ui.screens
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.suhaas.taskmaster.audio.FeedbackManager
 import com.suhaas.taskmaster.data.backup.BackupSummary
 import com.suhaas.taskmaster.data.backup.TaskMasterBackupManager
 import com.suhaas.taskmaster.data.preferences.AppPreferencesRepository
 import com.suhaas.taskmaster.domain.model.AppPreferences
 import com.suhaas.taskmaster.domain.model.AppThemeMode
+import com.suhaas.taskmaster.domain.model.CompletionSoundStyle
 import com.suhaas.taskmaster.domain.model.DefaultStartScreen
 import com.suhaas.taskmaster.domain.model.StartOfWeekPreference
 import com.suhaas.taskmaster.domain.model.TimeFormatPreference
@@ -27,7 +29,8 @@ sealed interface BackupUiState {
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val preferencesRepository: AppPreferencesRepository,
-    private val backupManager: TaskMasterBackupManager
+    private val backupManager: TaskMasterBackupManager,
+    private val feedbackManager: FeedbackManager
 ) : ViewModel() {
 
     val preferences: StateFlow<AppPreferences> = preferencesRepository.preferences
@@ -65,6 +68,18 @@ class SettingsViewModel @Inject constructor(
 
     fun setCompactTaskRows(compact: Boolean) {
         preferencesRepository.update { it.copy(compactTaskRows = compact) }
+    }
+
+    fun setCompletionSoundStyle(style: CompletionSoundStyle) {
+        preferencesRepository.update { it.copy(completionSoundStyle = style) }
+        feedbackManager.previewCompletionSound(style)
+    }
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        preferencesRepository.update { it.copy(hapticsEnabled = enabled) }
+        if (enabled) {
+            feedbackManager.performLightTickHaptic()
+        }
     }
 
     fun exportBackup(writeContent: suspend (String) -> Unit) {

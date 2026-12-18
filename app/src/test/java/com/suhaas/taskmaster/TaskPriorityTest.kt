@@ -109,19 +109,46 @@ internal class FakeTaskDao(
     private val tasks = MutableStateFlow(initial)
     private var nextId = (initial.maxOfOrNull { it.id } ?: 0L) + 1L
 
-    override fun getAllTasks(): Flow<List<TaskEntity>> = tasks
+    override fun getAllTasks(): Flow<List<TaskEntity>> =
+        tasks.map { list -> list.filter { !it.isRecurringTemplate && it.deletedAt == null } }
 
     override fun getAllTaskDetails(): Flow<List<TaskDetails>> =
         if (reminderDao == null) {
-            tasks.map { list -> list.map { TaskDetails(task = it) } }
+            tasks.map { list ->
+                list.filter { !it.isRecurringTemplate && it.deletedAt == null }
+                    .map { TaskDetails(task = it) }
+            }
         } else {
             combine(tasks, reminderDao.items) { taskList, reminderList ->
-                taskList.map { task ->
-                    TaskDetails(
-                        task = task,
-                        reminders = reminderList.filter { it.taskId == task.id }
-                    )
-                }
+                taskList
+                    .filter { !it.isRecurringTemplate && it.deletedAt == null }
+                    .map { task ->
+                        TaskDetails(
+                            task = task,
+                            reminders = reminderList.filter { it.taskId == task.id }
+                        )
+                    }
+            }
+        }
+
+    override fun getDeletedTaskDetails(): Flow<List<TaskDetails>> =
+        if (reminderDao == null) {
+            tasks.map { list ->
+                list.filter { !it.isRecurringTemplate && it.deletedAt != null }
+                    .sortedByDescending { it.deletedAt }
+                    .map { TaskDetails(task = it) }
+            }
+        } else {
+            combine(tasks, reminderDao.items) { taskList, reminderList ->
+                taskList
+                    .filter { !it.isRecurringTemplate && it.deletedAt != null }
+                    .sortedByDescending { it.deletedAt }
+                    .map { task ->
+                        TaskDetails(
+                            task = task,
+                            reminders = reminderList.filter { it.taskId == task.id }
+                        )
+                    }
             }
         }
 
@@ -146,6 +173,7 @@ internal class FakeTaskDao(
         excludeTaskId: Long
     ): Boolean = tasks.value.any { candidate ->
         !candidate.isRecurringTemplate &&
+            candidate.deletedAt == null &&
             candidate.id != excludeTaskId &&
             (candidate.parentTemplateId == templateId || candidate.id == templateId) &&
             (candidate.status == TaskStatus.OPEN || candidate.scheduledDateEpochDay == nextEpochDay)
@@ -163,6 +191,44 @@ internal class FakeTaskDao(
 
     override suspend fun deleteTask(task: TaskEntity) {
         tasks.value = tasks.value.filterNot { it.id == task.id }
+    }
+
+    override suspend fun softDeleteTask(taskId: Long, deletedAt: Long, updatedAt: Long) {
+        tasks.value = tasks.value.map {
+            if (it.id == taskId) it.copy(deletedAt = deletedAt, updatedAt = updatedAt) else it
+        }
+    }
+
+    override suspend fun softDeleteTasks(taskIds: List<Long>, deletedAt: Long, updatedAt: Long) {
+        val idSet = taskIds.toSet()
+        tasks.value = tasks.value.map {
+            if (it.id in idSet) it.copy(deletedAt = deletedAt, updatedAt = updatedAt) else it
+        }
+    }
+
+    override suspend fun restoreSoftDeletedTask(taskId: Long, updatedAt: Long) {
+        tasks.value = tasks.value.map {
+            if (it.id == taskId) it.copy(deletedAt = null, updatedAt = updatedAt) else it
+        }
+    }
+
+    override suspend fun restoreSoftDeletedTasks(taskIds: List<Long>, updatedAt: Long) {
+        val idSet = taskIds.toSet()
+        tasks.value = tasks.value.map {
+            if (it.id in idSet) it.copy(deletedAt = null, updatedAt = updatedAt) else it
+        }
+    }
+
+    override suspend fun permanentlyDeleteTaskById(taskId: Long) {
+        tasks.value = tasks.value.filterNot { it.id == taskId }
+    }
+
+    override suspend fun emptyTrash() {
+        tasks.value = tasks.value.filter { it.deletedAt == null }
+    }
+
+    override suspend fun purgeExpiredTrash(cutoffMillis: Long) {
+        tasks.value = tasks.value.filter { it.deletedAt == null || it.deletedAt > cutoffMillis }
     }
 }
 

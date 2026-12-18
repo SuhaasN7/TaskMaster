@@ -1,19 +1,39 @@
 package com.suhaas.taskmaster.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.suhaas.taskmaster.audio.LocalFeedbackManager
+import com.suhaas.taskmaster.audio.SoundCue
 import com.suhaas.taskmaster.ui.icons.TaskMasterIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -21,8 +41,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.suhaas.taskmaster.domain.model.ScheduleBucket
 import com.suhaas.taskmaster.domain.model.Task
 import com.suhaas.taskmaster.ui.components.TaskListSection
+import com.suhaas.taskmaster.ui.theme.LocalIsEInkTheme
+import com.suhaas.taskmaster.ui.theme.TaskMasterMotion
 import com.suhaas.taskmaster.ui.theme.Things3EveningIndigo
+import com.suhaas.taskmaster.ui.theme.Things3LogbookGreen
 import com.suhaas.taskmaster.ui.theme.Things3TodayYellow
+import kotlinx.coroutines.delay
 import java.time.LocalDate
 
 @Composable
@@ -36,9 +60,22 @@ fun TodayScreen(
     val todayTasks by viewModel.todayTasks.collectAsStateWithLifecycle()
     val eveningTasks by viewModel.eveningTasks.collectAsStateWithLifecycle()
     val areas by viewModel.areas.collectAsStateWithLifecycle()
-    val projects by viewModel.projects.collectAsStateWithLifecycle()
+    val projects by viewModel.activeProjects.collectAsStateWithLifecycle()
+    val feedbackManager = LocalFeedbackManager.current
 
     val combinedTasks = remember(todayTasks, eveningTasks) { todayTasks + eveningTasks }
+    val openCount = remember(combinedTasks) { combinedTasks.count { !it.isCompleted } }
+    val completedCount = remember(combinedTasks) { combinedTasks.count { it.isCompleted } }
+
+    // Trigger rising All-Today-Done chord when open tasks drop from >0 to 0 with >=1 completed today
+    var previousOpenCount by remember { mutableIntStateOf(openCount) }
+    LaunchedEffect(openCount, completedCount) {
+        if (previousOpenCount > 0 && openCount == 0 && completedCount > 0) {
+            delay(170L)
+            feedbackManager.playCue(SoundCue.ALL_TODAY_DONE)
+        }
+        previousOpenCount = openCount
+    }
 
     TaskListScreen(
         title = "Today",
@@ -51,6 +88,10 @@ fun TodayScreen(
         onCreateArea = { title, cb -> viewModel.addArea(title, onCreated = cb) },
         onCreateProject = { title, areaId, cb -> viewModel.addProject(title, areaId, onCreated = cb) },
         onReorderTasks = viewModel::reorderTasks,
+        onBulkMoveToToday = viewModel::bulkMoveToToday,
+        onBulkAssignAreaProject = viewModel::bulkAssignAreaProject,
+        onBulkSetPriority = viewModel::bulkSetPriority,
+        onBulkDelete = viewModel::bulkDeleteTasks,
         defaultBucket = ScheduleBucket.TODAY,
         onMenuClick = onMenuClick,
         onTaskClick = onOpenTask,
@@ -59,6 +100,21 @@ fun TodayScreen(
         onSetPriority = viewModel::setPriority,
         onStartTaskFocus = onStartTaskFocus,
         onOpenFocusTimer = onOpenFocusTimer,
+        headerContent = {
+            AnimatedVisibility(
+                visible = openCount == 0 && completedCount > 0,
+                enter = expandVertically(TaskMasterMotion.emphasizedTween(280)) +
+                    fadeIn(TaskMasterMotion.emphasizedTween(260)) +
+                    scaleIn(initialScale = 0.96f, animationSpec = TaskMasterMotion.emphasizedTween(260)),
+                exit = shrinkVertically(TaskMasterMotion.emphasizedTween(180)) +
+                    fadeOut(TaskMasterMotion.emphasizedTween(150))
+            ) {
+                TodayZeroCelebrationBanner(
+                    completedCount = completedCount,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 10.dp)
+                )
+            }
+        },
         onAddTask = { draft ->
             val bucket = draft.scheduleBucket ?: ScheduleBucket.TODAY
             val resolvedEpochDay = draft.scheduledDateEpochDay ?: if (bucket == ScheduleBucket.TODAY || bucket == ScheduleBucket.EVENING) {
@@ -118,4 +174,54 @@ fun TodayScreen(
             }
         }
     )
+}
+
+@Composable
+private fun TodayZeroCelebrationBanner(
+    completedCount: Int,
+    modifier: Modifier = Modifier
+) {
+    val isEInk = LocalIsEInkTheme.current
+    val accent = if (isEInk) MaterialTheme.colorScheme.primary else Things3LogbookGreen
+
+    Surface(
+        color = if (isEInk) MaterialTheme.colorScheme.surface else accent.copy(alpha = 0.11f),
+        shape = RoundedCornerShape(16.dp),
+        border = if (isEInk) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = if (isEInk) 0.10f else 0.18f))
+            ) {
+                Icon(
+                    imageVector = TaskMasterIcons.Sparkles,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "All done for today",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "$completedCount ${if (completedCount == 1) "task" else "tasks"} completed · enjoy the rest of your day",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+            }
+        }
+    }
 }

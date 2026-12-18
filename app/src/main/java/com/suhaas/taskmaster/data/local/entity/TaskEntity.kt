@@ -45,7 +45,8 @@ import com.suhaas.taskmaster.domain.model.TaskStatus
         Index(value = ["status"]),
         Index(value = ["scheduleBucket"]),
         Index(value = ["scheduledDateEpochDay"]),
-        Index(value = ["deadlineEpochDay"])
+        Index(value = ["deadlineEpochDay"]),
+        Index(value = ["deletedAt"])
     ]
 )
 data class TaskEntity(
@@ -75,6 +76,7 @@ data class TaskEntity(
     val parentTemplateId: Long? = null,
     val sortOrder: Int = 0,
     val completedAt: Long? = null,
+    val deletedAt: Long? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )

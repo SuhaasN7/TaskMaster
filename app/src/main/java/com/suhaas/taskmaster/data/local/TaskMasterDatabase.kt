@@ -34,7 +34,7 @@ import com.suhaas.taskmaster.data.local.entity.TimeSessionEntity
         AttachmentEntity::class,
         TimeSessionEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 @TypeConverters(TaskMasterConverters::class)
@@ -66,6 +66,13 @@ abstract class TaskMasterDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE projects ADD COLUMN colorHex INTEGER DEFAULT NULL")
                 db.execSQL("ALTER TABLE projects ADD COLUMN iconName TEXT DEFAULT NULL")
+            }
+        }
+
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tasks ADD COLUMN deletedAt INTEGER DEFAULT NULL")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_tasks_deletedAt ON tasks(deletedAt)")
             }
         }
     }

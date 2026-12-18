@@ -40,7 +40,8 @@ object DatabaseModule {
             .addMigrations(
                 TaskMasterDatabase.MIGRATION_3_4,
                 TaskMasterDatabase.MIGRATION_4_5,
-                TaskMasterDatabase.MIGRATION_5_6
+                TaskMasterDatabase.MIGRATION_5_6,
+                TaskMasterDatabase.MIGRATION_6_7
             )
             .build()
     }

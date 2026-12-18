@@ -82,6 +82,11 @@ class TaskRepository @Inject constructor(
             list.map { it.toDomain() }
         }
 
+    fun getDeletedTasks(): Flow<List<Task>> =
+        taskDao.getDeletedTaskDetails().map { list ->
+            list.map { it.toDomain() }
+        }
+
     fun getTasksByProject(projectId: Long): Flow<List<Task>> =
         taskDao.getTaskDetailsByProject(projectId).map { list ->
             list.map { it.toDomain() }.sortedWith(TASK_COMPARATOR)
@@ -336,7 +341,30 @@ class TaskRepository @Inject constructor(
         taskDao.deleteTask(task.toEntity())
     }
 
+    suspend fun softDeleteTask(task: Task, deletedAtMillis: Long = System.currentTimeMillis()) {
+        taskDao.softDeleteTask(
+            taskId = task.id,
+            deletedAt = deletedAtMillis,
+            updatedAt = deletedAtMillis
+        )
+    }
+
+    suspend fun softDeleteTasks(taskIds: List<Long>, deletedAtMillis: Long = System.currentTimeMillis()) {
+        if (taskIds.isEmpty()) return
+        taskDao.softDeleteTasks(
+            taskIds = taskIds,
+            deletedAt = deletedAtMillis,
+            updatedAt = deletedAtMillis
+        )
+    }
+
     suspend fun restoreTask(task: Task): Long = transactionRunner.runInTransaction {
+        val existing = taskDao.getTaskById(task.id)
+        if (existing != null) {
+            taskDao.restoreSoftDeletedTask(taskId = task.id, updatedAt = System.currentTimeMillis())
+            return@runInTransaction task.id
+        }
+
         val validAreaId = task.areaId?.takeIf { areaDao.getAreaById(it) != null }
         val validProjectId = task.projectId?.takeIf { projectDao.getProjectById(it) != null }
         val validHeadingId = if (validProjectId != null) {
@@ -351,7 +379,8 @@ class TaskRepository @Inject constructor(
                 areaId = validAreaId,
                 projectId = validProjectId,
                 headingId = validHeadingId,
-                parentTemplateId = validParentTemplateId
+                parentTemplateId = validParentTemplateId,
+                deletedAt = null
             ).toEntity()
         )
 
@@ -368,6 +397,82 @@ class TaskRepository @Inject constructor(
             timeSessionDao.insertSessions(task.timeSessions.map { it.copy(taskId = restoredId).toEntity() })
         }
         restoredId
+    }
+
+    suspend fun restoreTasks(taskIds: List<Long>) {
+        if (taskIds.isEmpty()) return
+        taskDao.restoreSoftDeletedTasks(taskIds = taskIds, updatedAt = System.currentTimeMillis())
+    }
+
+    suspend fun permanentlyDeleteTask(task: Task) {
+        taskDao.permanentlyDeleteTaskById(task.id)
+    }
+
+    suspend fun emptyTrash() {
+        taskDao.emptyTrash()
+    }
+
+    suspend fun purgeExpiredTrash(cutoffMillis: Long) {
+        taskDao.purgeExpiredTrash(cutoffMillis)
+    }
+
+    suspend fun bulkMoveToToday(tasks: List<Task>, todayEpochDay: Long) = transactionRunner.runInTransaction {
+        val now = System.currentTimeMillis()
+        tasks.forEach { task ->
+            taskDao.updateTask(
+                task.copy(
+                    scheduleBucket = ScheduleBucket.TODAY,
+                    scheduledDateEpochDay = todayEpochDay,
+                    updatedAt = now
+                ).toEntity()
+            )
+        }
+    }
+
+    suspend fun bulkAssignAreaProject(
+        tasks: List<Task>,
+        areaId: Long?,
+        projectId: Long?
+    ) = transactionRunner.runInTransaction {
+        val now = System.currentTimeMillis()
+        val resolvedAreaId = if (projectId != null) {
+            areaId ?: projectDao.getProjectById(projectId)?.areaId
+        } else {
+            areaId
+        }
+        tasks.forEach { task ->
+            val projectChanged = task.projectId != projectId
+            val nextBucket = when {
+                (resolvedAreaId != null || projectId != null) && task.scheduleBucket == ScheduleBucket.INBOX ->
+                    ScheduleBucket.ANYTIME
+                resolvedAreaId == null && projectId == null && task.scheduleBucket == ScheduleBucket.ANYTIME ->
+                    ScheduleBucket.INBOX
+                else -> task.scheduleBucket
+            }
+            taskDao.updateTask(
+                task.copy(
+                    areaId = resolvedAreaId,
+                    projectId = projectId,
+                    headingId = if (projectChanged) null else task.headingId,
+                    scheduleBucket = nextBucket,
+                    updatedAt = now
+                ).toEntity()
+            )
+        }
+    }
+
+    suspend fun bulkSetPriority(tasks: List<Task>, priority: Priority) = transactionRunner.runInTransaction {
+        val now = System.currentTimeMillis()
+        tasks.forEach { task ->
+            if (task.priority != priority) {
+                taskDao.updateTask(
+                    task.copy(
+                        priority = priority,
+                        updatedAt = now
+                    ).toEntity()
+                )
+            }
+        }
     }
 
     suspend fun updateTask(task: Task) {
@@ -495,7 +600,7 @@ class TaskRepository @Inject constructor(
         val activeReminders = reminderDao.getActiveFutureReminders(nowMillis)
         return activeReminders.mapNotNull { entity ->
             val task = taskDao.getTaskById(entity.taskId)?.toDomain() ?: return@mapNotNull null
-            if (task.status != TaskStatus.OPEN) return@mapNotNull null
+            if (task.status != TaskStatus.OPEN || task.isDeleted) return@mapNotNull null
             entity.toDomain() to task
         }
     }

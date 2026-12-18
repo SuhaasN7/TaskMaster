@@ -44,6 +44,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.suhaas.taskmaster.audio.LocalFeedbackManager
+import com.suhaas.taskmaster.audio.SoundCue
 import com.suhaas.taskmaster.domain.model.DefaultStartScreen
 import com.suhaas.taskmaster.domain.model.PomodoroPhase
 import com.suhaas.taskmaster.domain.model.Project
@@ -71,6 +73,7 @@ import com.suhaas.taskmaster.ui.screens.SettingsScreen
 import com.suhaas.taskmaster.ui.screens.SomedayScreen
 import com.suhaas.taskmaster.ui.screens.TaskViewModel
 import com.suhaas.taskmaster.ui.screens.TodayScreen
+import com.suhaas.taskmaster.ui.screens.TrashScreen
 import com.suhaas.taskmaster.ui.screens.UpcomingScreen
 import com.suhaas.taskmaster.ui.theme.LocalAppPreferences
 import com.suhaas.taskmaster.ui.theme.LocalIsEInkTheme
@@ -80,6 +83,7 @@ import com.suhaas.taskmaster.ui.theme.Things3AnytimeTeal
 import com.suhaas.taskmaster.ui.theme.Things3Blue
 import com.suhaas.taskmaster.ui.theme.Things3LogbookGreen
 import com.suhaas.taskmaster.ui.theme.Things3SomedayAmber
+import com.suhaas.taskmaster.ui.theme.Things3TextSecondary
 import com.suhaas.taskmaster.ui.theme.Things3TodayYellow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -90,6 +94,7 @@ object Routes {
     const val UPCOMING = "upcoming"
     const val SOMEDAY = "someday"
     const val LOGBOOK = "logbook"
+    const val TRASH = "trash"
     const val AREA = "area/{areaId}"
     const val PROJECT = "project/{projectId}"
 
@@ -110,7 +115,8 @@ private val smartDestinations = listOf(
     DrawerDestination(Routes.TODAY, "Today", TaskMasterIcons.Star, Things3TodayYellow, 1),
     DrawerDestination(Routes.UPCOMING, "Upcoming", TaskMasterIcons.DateRange, PriorityHighColor, 2),
     DrawerDestination(Routes.SOMEDAY, "Someday", TaskMasterIcons.Archive, Things3SomedayAmber, 3),
-    DrawerDestination(Routes.LOGBOOK, "Logbook", TaskMasterIcons.MenuBook, Things3LogbookGreen, 4)
+    DrawerDestination(Routes.LOGBOOK, "Logbook", TaskMasterIcons.MenuBook, Things3LogbookGreen, 4),
+    DrawerDestination(Routes.TRASH, "Trash", TaskMasterIcons.Delete, Things3TextSecondary, 5)
 )
 
 private fun routeOrder(route: String?): Int =
@@ -146,13 +152,28 @@ fun AppNavigation(
                 deletedTask.title
             }
             val result = snackbarHostState.showSnackbar(
-                message = "Deleted \"$shortTitle\"",
+                message = "Moved \"$shortTitle\" to Trash",
                 actionLabel = "Undo",
                 withDismissAction = true,
                 duration = SnackbarDuration.Short
             )
             if (result == SnackbarResult.ActionPerformed) {
                 viewModel.restoreTask(deletedTask)
+            }
+        }
+    }
+
+    LaunchedEffect(viewModel, snackbarHostState) {
+        viewModel.deletedBatchEvents.collectLatest { deletedTasks ->
+            val count = deletedTasks.size
+            val result = snackbarHostState.showSnackbar(
+                message = "Moved $count ${if (count == 1) "task" else "tasks"} to Trash",
+                actionLabel = "Undo",
+                withDismissAction = true,
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                viewModel.bulkRestoreTasks(deletedTasks)
             }
         }
     }
@@ -165,8 +186,10 @@ fun AppNavigation(
     val inboxTasks by viewModel.inboxTasks.collectAsStateWithLifecycle()
     val todayTasks by viewModel.todayTasks.collectAsStateWithLifecycle()
     val eveningTasks by viewModel.eveningTasks.collectAsStateWithLifecycle()
+    val trashedTasks by viewModel.trashedTasks.collectAsStateWithLifecycle()
     val areas by viewModel.areas.collectAsStateWithLifecycle()
-    val projects by viewModel.projects.collectAsStateWithLifecycle()
+    val allProjects by viewModel.projects.collectAsStateWithLifecycle()
+    val projects by viewModel.activeProjects.collectAsStateWithLifecycle()
     val activeSession by viewModel.activeTimeSession.collectAsStateWithLifecycle()
     val elapsedSeconds by viewModel.timerElapsedSeconds.collectAsStateWithLifecycle()
     val dailyStats by viewModel.dailyFocusStats.collectAsStateWithLifecycle()
@@ -239,6 +262,7 @@ fun AppNavigation(
                         val badgeCount = when (destination.route) {
                             Routes.INBOX -> inboxTasks.size
                             Routes.TODAY -> todayTasks.count { !it.isCompleted } + eveningTasks.count { !it.isCompleted }
+                            Routes.TRASH -> trashedTasks.size
                             else -> 0
                         }
                         AnimatedDrawerItem(
@@ -298,7 +322,7 @@ fun AppNavigation(
                     }
 
                     // Cross-area Project drag-and-drop state inside drawer (container-level Initial pass)
-                    val drawerHaptic = LocalHapticFeedback.current
+                    val drawerFeedback = LocalFeedbackManager.current
                     val drawerHandleZonePx = with(LocalDensity.current) { 56.dp.toPx() }
                     var draggedProjectDeltaY by remember { mutableFloatStateOf(0f) }
                     var draggedStartCenterY by remember { mutableFloatStateOf(0f) }
@@ -392,7 +416,7 @@ fun AppNavigation(
                                 },
                                 onDragStart = { id, _ ->
                                     val proj = projects.find { it.id == id } ?: return@containerVerticalDragToReorder
-                                    drawerHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    drawerFeedback.playCue(SoundCue.DRAG_PICKUP)
                                     draggedDrawerProject = proj
                                     draggedProjectDeltaY = 0f
                                     draggedStartCenterY = projectBounds[proj.id]?.center?.y ?: 0f
@@ -632,7 +656,17 @@ fun AppNavigation(
                         SomedayScreen(openMenu, openTask, startTaskFocus, openTimer, viewModel)
                     }
                     composable(Routes.LOGBOOK) {
-                        LogbookScreen(openMenu, openTask, startTaskFocus, openTimer, viewModel)
+                        LogbookScreen(
+                            onMenuClick = openMenu,
+                            onOpenProject = { pid -> navigateToRoute(Routes.project(pid)) },
+                            onOpenTask = openTask,
+                            onStartTaskFocus = startTaskFocus,
+                            onOpenFocusTimer = openTimer,
+                            viewModel = viewModel
+                        )
+                    }
+                    composable(Routes.TRASH) {
+                        TrashScreen(openMenu, viewModel)
                     }
                     composable(
                         route = Routes.AREA,
@@ -689,7 +723,7 @@ fun AppNavigation(
             SearchOverlay(
                 allTasks = allTasks,
                 areas = areas,
-                projects = projects,
+                projects = allProjects,
                 onDismiss = { showSearchOverlay = false },
                 onOpenTask = { task -> selectedTaskId = task.id },
                 onOpenArea = { areaId -> navigateToRoute(Routes.area(areaId)) },

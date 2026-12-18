@@ -32,6 +32,14 @@ enum class DefaultStartScreen(val label: String) {
     TODAY("Today")
 }
 
+enum class CompletionSoundStyle(val label: String) {
+    BUBBLE_POP("Bubble Pop"),
+    WARM_POP("Warm Pop"),
+    GLASS_CHIME("Glass Chime"),
+    MARIMBA("Marimba"),
+    OFF("Off")
+}
+
 data class AppPreferences(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val timeFormat: TimeFormatPreference = TimeFormatPreference.SYSTEM,
@@ -40,5 +48,7 @@ data class AppPreferences(
     val nlpEnabledByDefault: Boolean = true,
     val confirmBeforeDelete: Boolean = false,
     val defaultPomodoroMinutes: Int = 25,
-    val compactTaskRows: Boolean = false
+    val compactTaskRows: Boolean = false,
+    val completionSoundStyle: CompletionSoundStyle = CompletionSoundStyle.BUBBLE_POP,
+    val hapticsEnabled: Boolean = true
 )

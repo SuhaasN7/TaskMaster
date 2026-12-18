@@ -27,9 +27,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.suhaas.taskmaster.domain.model.Priority
 import com.suhaas.taskmaster.domain.model.ScheduleBucket
@@ -105,6 +108,9 @@ fun SwipeableTaskRow(
     task: Task,
     showBelongsToBadge: Boolean = true,
     isDragging: Boolean = false,
+    selectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    onToggleSelect: () -> Unit = {},
     onTaskClick: () -> Unit,
     onToggleComplete: () -> Unit,
     onSelectPriority: (Priority) -> Unit,
@@ -115,7 +121,7 @@ fun SwipeableTaskRow(
     val currentOnDelete by rememberUpdatedState(onDelete)
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
-            if (value == SwipeToDismissBoxValue.EndToStart) {
+            if (!selectionMode && value == SwipeToDismissBoxValue.EndToStart) {
                 currentOnDelete()
                 true
             } else {
@@ -127,6 +133,7 @@ fun SwipeableTaskRow(
     SwipeToDismissBox(
         state = dismissState,
         enableDismissFromStartToEnd = false,
+        enableDismissFromEndToStart = !selectionMode && !isDragging,
         modifier = modifier,
         backgroundContent = {
             val isTriggered = dismissState.targetValue == SwipeToDismissBoxValue.EndToStart
@@ -178,10 +185,10 @@ fun SwipeableTaskRow(
             label = "taskCardPushScale"
         )
         val cardColor by animateColorAsState(
-            targetValue = if (isDragging) {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            } else {
-                MaterialTheme.colorScheme.surface
+            targetValue = when {
+                isDragging -> MaterialTheme.colorScheme.surfaceContainerHigh
+                selectionMode && isSelected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.11f)
+                else -> MaterialTheme.colorScheme.surface
             },
             animationSpec = TaskMasterMotion.emphasizedTween(150),
             label = "dragCardColor"
@@ -189,8 +196,12 @@ fun SwipeableTaskRow(
         Surface(
             color = cardColor,
             shape = RoundedCornerShape(14.dp),
-            shadowElevation = if (isDragging || isEInk) 0.dp else 1.5.dp,
-            border = if (isEInk) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
+            shadowElevation = if (isDragging || isEInk || (selectionMode && isSelected)) 0.dp else 1.5.dp,
+            border = when {
+                isEInk && selectionMode && isSelected -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                isEInk -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                else -> null
+            },
             modifier = Modifier.graphicsLayer {
                 scaleX = cardScale
                 scaleY = cardScale
@@ -199,9 +210,14 @@ fun SwipeableTaskRow(
             TaskRowContent(
                 task = task,
                 showBelongsToBadge = showBelongsToBadge,
+                selectionMode = selectionMode,
+                isSelected = isSelected,
+                onToggleSelect = onToggleSelect,
                 rowInteraction = rowInteraction,
                 onTaskClick = {
-                    if (!isTapPushing) {
+                    if (selectionMode) {
+                        onToggleSelect()
+                    } else if (!isTapPushing) {
                         pushScope.launch {
                             isTapPushing = true
                             delay(75L)
@@ -224,6 +240,9 @@ fun SwipeableTaskRow(
 private fun TaskRowContent(
     task: Task,
     showBelongsToBadge: Boolean,
+    selectionMode: Boolean,
+    isSelected: Boolean,
+    onToggleSelect: () -> Unit,
     rowInteraction: MutableInteractionSource,
     onTaskClick: () -> Unit,
     onToggleComplete: () -> Unit,
@@ -280,11 +299,19 @@ private fun TaskRowContent(
             .padding(vertical = if (compactRows) 6.dp else 10.dp, horizontal = 10.dp)
     ) {
         Box(modifier = Modifier.padding(top = 2.dp)) {
-            CircularCheckbox(
-                checked = task.isCompleted,
-                onCheckedChange = onToggleComplete,
-                uncheckedBorderColor = priorityTint
-            )
+            if (selectionMode) {
+                CircularCheckbox(
+                    checked = isSelected,
+                    onCheckedChange = onToggleSelect,
+                    uncheckedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                )
+            } else {
+                CircularCheckbox(
+                    checked = task.isCompleted,
+                    onCheckedChange = onToggleComplete,
+                    uncheckedBorderColor = priorityTint
+                )
+            }
         }
         Spacer(Modifier.width(12.dp))
         Column(
@@ -411,53 +438,55 @@ private fun TaskRowContent(
                 }
             }
         }
-        Box {
-            AnimatedIconButton(
-                onClick = { showPriorityMenu = true },
-                modifier = Modifier.size(36.dp)
-            ) {
-                AnimatedContent(
-                    targetState = task.priority,
-                    transitionSpec = {
-                        (scaleIn(TaskMasterMotion.BouncySpringFloat) + fadeIn(TaskMasterMotion.emphasizedTween(150)))
-                            .togetherWith(scaleOut() + fadeOut(TaskMasterMotion.emphasizedTween(100)))
+        if (!selectionMode) {
+            Box {
+                AnimatedIconButton(
+                    onClick = { showPriorityMenu = true },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    AnimatedContent(
+                        targetState = task.priority,
+                        transitionSpec = {
+                            (scaleIn(TaskMasterMotion.BouncySpringFloat) + fadeIn(TaskMasterMotion.emphasizedTween(150)))
+                                .togetherWith(scaleOut() + fadeOut(TaskMasterMotion.emphasizedTween(100)))
+                        },
+                        label = "rowPriorityIcon"
+                    ) { targetPriority ->
+                        Icon(
+                            imageVector = targetPriority.flagIcon(),
+                            contentDescription = "Set priority: ${targetPriority.label}",
+                            tint = priorityTint,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .graphicsLayer {
+                                    scaleX = flagPopScale
+                                    scaleY = flagPopScale
+                                }
+                        )
+                    }
+                }
+                PriorityMenu(
+                    expanded = showPriorityMenu,
+                    selectedPriority = task.priority,
+                    onSelectPriority = { priority ->
+                        onSelectPriority(priority)
+                        showPriorityMenu = false
                     },
-                    label = "rowPriorityIcon"
-                ) { targetPriority ->
+                    onDismiss = { showPriorityMenu = false }
+                )
+            }
+            if (!isFinished) {
+                AnimatedIconButton(
+                    onClick = onStartFocus,
+                    modifier = Modifier.size(36.dp)
+                ) {
                     Icon(
-                        imageVector = targetPriority.flagIcon(),
-                        contentDescription = "Set priority: ${targetPriority.label}",
-                        tint = priorityTint,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .graphicsLayer {
-                                scaleX = flagPopScale
-                                scaleY = flagPopScale
-                            }
+                        imageVector = TaskMasterIcons.PlayArrow,
+                        contentDescription = "Start focus timer",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
-            }
-            PriorityMenu(
-                expanded = showPriorityMenu,
-                selectedPriority = task.priority,
-                onSelectPriority = { priority ->
-                    onSelectPriority(priority)
-                    showPriorityMenu = false
-                },
-                onDismiss = { showPriorityMenu = false }
-            )
-        }
-        if (!isFinished) {
-            AnimatedIconButton(
-                onClick = onStartFocus,
-                modifier = Modifier.size(36.dp)
-            ) {
-                Icon(
-                    imageVector = TaskMasterIcons.PlayArrow,
-                    contentDescription = "Start focus timer",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
             }
         }
     }
@@ -492,13 +521,101 @@ private fun MetadataBadge(
 }
 
 @Composable
+fun TaskMasterDropdownMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    offset: DpOffset = DpOffset(0.dp, 4.dp),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val isEInk = LocalIsEInkTheme.current
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val containerColor = when {
+        isEInk -> MaterialTheme.colorScheme.surface
+        isDark -> Color(0xFF232730)
+        else -> Color.White
+    }
+    val borderStroke = when {
+        isEInk -> BorderStroke(1.25.dp, MaterialTheme.colorScheme.outline)
+        isDark -> BorderStroke(0.75.dp, Color.White.copy(alpha = 0.08f))
+        else -> BorderStroke(0.75.dp, Color(0xFF0F172A).copy(alpha = 0.06f))
+    }
+
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        offset = offset,
+        shape = RoundedCornerShape(20.dp),
+        containerColor = containerColor,
+        tonalElevation = 0.dp,
+        shadowElevation = if (isEInk) 0.dp else 10.dp,
+        border = borderStroke,
+        modifier = modifier.widthIn(min = 196.dp)
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            content = content
+        )
+    }
+}
+
+@Composable
+fun TaskMasterMenuItem(
+    text: String,
+    icon: ImageVector? = null,
+    iconTint: Color = MaterialTheme.colorScheme.onSurface,
+    textColor: Color = MaterialTheme.colorScheme.onSurface,
+    trailingContent: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .pressScale(interactionSource, pressedScale = 0.97f)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(),
+                onClick = onClick
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(12.dp))
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = textColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (trailingContent != null) {
+            Spacer(Modifier.width(10.dp))
+            trailingContent()
+        }
+    }
+}
+
+@Composable
 fun PriorityMenu(
     expanded: Boolean,
     selectedPriority: Priority,
     onSelectPriority: (Priority) -> Unit,
     onDismiss: () -> Unit
 ) {
-    DropdownMenu(
+    TaskMasterDropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss
     ) {
@@ -516,16 +633,19 @@ fun PriorityFilterMenu(
     onSelectPriority: (Priority?) -> Unit,
     onDismiss: () -> Unit
 ) {
-    DropdownMenu(
+    TaskMasterDropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss
     ) {
-        DropdownMenuItem(
-            text = { Text("All priorities") },
-            trailingIcon = { AnimatedSelectedCheckIcon(isSelected = selectedPriority == null) },
+        TaskMasterMenuItem(
+            text = "All priorities",
+            trailingContent = { AnimatedSelectedCheckIcon(isSelected = selectedPriority == null) },
             onClick = { onSelectPriority(null) }
         )
-        HorizontalDivider()
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+        )
         PriorityMenuItems(
             selectedPriority = selectedPriority,
             onSelectPriority = onSelectPriority
@@ -539,16 +659,11 @@ private fun PriorityMenuItems(
     onSelectPriority: (Priority) -> Unit
 ) {
     Priority.entries.reversed().forEach { priority ->
-        DropdownMenuItem(
-            text = { Text(priority.label) },
-            leadingIcon = {
-                Icon(
-                    imageVector = priority.flagIcon(),
-                    contentDescription = null,
-                    tint = priority.displayColor()
-                )
-            },
-            trailingIcon = { AnimatedSelectedCheckIcon(isSelected = priority == selectedPriority) },
+        TaskMasterMenuItem(
+            text = priority.label,
+            icon = priority.flagIcon(),
+            iconTint = priority.displayColor(),
+            trailingContent = { AnimatedSelectedCheckIcon(isSelected = priority == selectedPriority) },
             onClick = { onSelectPriority(priority) }
         )
     }

@@ -425,7 +425,7 @@ fun SearchOverlay(
                                         modifier = Modifier.weight(1f)
                                     )
                                     Text(
-                                        text = "Project",
+                                        text = if (project.status == TaskStatus.COMPLETED) "Completed" else "Project",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.secondary
                                     )

@@ -61,7 +61,7 @@ class ReminderReceiver : BroadcastReceiver() {
                                 repository.markReminderTriggered(reminderId)
                                 resolvedTaskId = reminder.taskId
                                 val task = repository.getTaskSnapshot(reminder.taskId)
-                                if (task == null || task.status != TaskStatus.OPEN) {
+                                if (task == null || task.status != TaskStatus.OPEN || task.isDeleted) {
                                     shouldNotify = false
                                 } else {
                                     resolvedTitle = task.title
@@ -97,7 +97,7 @@ class ReminderReceiver : BroadcastReceiver() {
         }
         if (resolvedTaskId > 0L) {
             val task = repository.getTaskSnapshot(resolvedTaskId)
-            if (task != null && task.status == TaskStatus.OPEN) {
+            if (task != null && task.status == TaskStatus.OPEN && !task.isDeleted) {
                 repository.toggleComplete(task)
                 task.reminders.forEach { rem -> reminderScheduler.cancelReminder(rem.id) }
             }
@@ -117,7 +117,7 @@ class ReminderReceiver : BroadcastReceiver() {
             val updated = repository.snoozeReminder(reminderId, newTrigger)
             if (updated != null) {
                 val task = repository.getTaskSnapshot(updated.taskId)
-                if (task == null || task.status == TaskStatus.OPEN) {
+                if (task == null || (task.status == TaskStatus.OPEN && !task.isDeleted)) {
                     reminderScheduler.scheduleReminder(
                         reminderId = updated.id,
                         taskTitle = task?.title ?: fallbackTitle,

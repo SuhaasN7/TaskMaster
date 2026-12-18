@@ -210,6 +210,7 @@ fun TaskEntity.toDomain() = Task(
     parentTemplateId = parentTemplateId,
     sortOrder = sortOrder,
     completedAt = completedAt,
+    deletedAt = deletedAt,
     createdAt = createdAt,
     updatedAt = updatedAt
 )
@@ -227,6 +228,7 @@ fun TaskDetails.toDomain(): Task = task.toDomain().copy(
 fun Task.toEntity(
     status: com.suhaas.taskmaster.domain.model.TaskStatus = this.status,
     completedAt: Long? = this.completedAt,
+    deletedAt: Long? = this.deletedAt,
     updatedAt: Long = this.updatedAt
 ) = TaskEntity(
     id = id,
@@ -254,6 +256,7 @@ fun Task.toEntity(
     parentTemplateId = parentTemplateId,
     sortOrder = sortOrder,
     completedAt = completedAt,
+    deletedAt = deletedAt,
     createdAt = createdAt,
     updatedAt = updatedAt
 )

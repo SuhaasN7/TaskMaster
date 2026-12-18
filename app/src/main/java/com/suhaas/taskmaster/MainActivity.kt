@@ -14,11 +14,14 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.suhaas.taskmaster.audio.FeedbackManager
+import com.suhaas.taskmaster.audio.LocalFeedbackManager
 import com.suhaas.taskmaster.data.preferences.AppPreferencesRepository
 import com.suhaas.taskmaster.domain.model.AppThemeMode
 import com.suhaas.taskmaster.ui.navigation.AppNavigation
@@ -31,6 +34,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var preferencesRepository: AppPreferencesRepository
+
+    @Inject
+    lateinit var feedbackManager: FeedbackManager
 
     private val requestNotificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -77,11 +83,13 @@ class MainActivity : ComponentActivity() {
                 themeMode = prefs.themeMode,
                 preferences = prefs
             ) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
-                    AppNavigation()
+                CompositionLocalProvider(LocalFeedbackManager provides feedbackManager) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background
+                    ) {
+                        AppNavigation()
+                    }
                 }
             }
         }

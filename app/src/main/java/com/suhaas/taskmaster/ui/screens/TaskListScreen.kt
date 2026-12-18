@@ -1,5 +1,6 @@
 package com.suhaas.taskmaster.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -15,6 +16,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -25,8 +28,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import com.suhaas.taskmaster.audio.LocalFeedbackManager
+import com.suhaas.taskmaster.audio.SoundCue
 import com.suhaas.taskmaster.ui.icons.TaskMasterIcons
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -41,6 +48,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -55,17 +63,27 @@ import com.suhaas.taskmaster.ui.components.AddTaskComposerOverlay
 import com.suhaas.taskmaster.ui.components.AnimatedIconButton
 import com.suhaas.taskmaster.ui.components.ComposerStage
 import com.suhaas.taskmaster.ui.components.DragHit
+import com.suhaas.taskmaster.ui.components.EntityGlyph
 import com.suhaas.taskmaster.ui.components.PriorityFilterMenu
+import com.suhaas.taskmaster.ui.components.PriorityMenu
 import com.suhaas.taskmaster.ui.components.RollingCountContent
 import com.suhaas.taskmaster.ui.components.SwipeableTaskRow
 import com.suhaas.taskmaster.ui.components.TaskListSection
+import com.suhaas.taskmaster.ui.components.TaskMasterDropdownMenu
+import com.suhaas.taskmaster.ui.components.TaskMasterMenuItem
 import com.suhaas.taskmaster.ui.components.containerVerticalDragToReorder
 import com.suhaas.taskmaster.ui.components.displayColor
 import com.suhaas.taskmaster.ui.components.flagIcon
 import com.suhaas.taskmaster.ui.components.pressScale
+import com.suhaas.taskmaster.ui.components.resolvedColor
 import com.suhaas.taskmaster.ui.theme.LocalAppPreferences
+import com.suhaas.taskmaster.ui.theme.LocalIsEInkTheme
 import com.suhaas.taskmaster.ui.theme.PriorityHighColor
+import com.suhaas.taskmaster.ui.theme.PriorityMediumColor
 import com.suhaas.taskmaster.ui.theme.TaskMasterMotion
+import com.suhaas.taskmaster.ui.theme.Things3Blue
+import com.suhaas.taskmaster.ui.theme.Things3PomodoroCoral
+import com.suhaas.taskmaster.ui.theme.Things3TodayYellow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
@@ -97,20 +115,39 @@ fun TaskListScreen(
     onCreateArea: (String, (Long) -> Unit) -> Unit = { _, _ -> },
     onCreateProject: (String, Long?, (Long) -> Unit) -> Unit = { _, _, _ -> },
     onReorderTasks: ((List<Task>) -> Unit)? = null,
+    onBulkMoveToToday: ((List<Task>) -> Unit)? = null,
+    onBulkAssignAreaProject: ((List<Task>, Long?, Long?) -> Unit)? = null,
+    onBulkSetPriority: ((List<Task>, Priority) -> Unit)? = null,
+    onBulkDelete: ((List<Task>) -> Unit)? = null,
     showBelongsToBadge: Boolean = true,
     allowAdd: Boolean = true,
+    allowSelection: Boolean = true,
     showListWhenEmpty: Boolean = false,
-    extraTopBarActions: @Composable RowScope.() -> Unit = {},
+    extraOverflowMenuItems: @Composable ColumnScope.(dismiss: () -> Unit) -> Unit = {},
     headerContent: @Composable () -> Unit = {},
     sectionsProvider: ((filteredTasks: List<Task>) -> List<TaskListSection>)? = null,
     customListContent: (LazyListScope.(filteredTasks: List<Task>) -> Unit)? = null
 ) {
     var composerStage by remember { mutableStateOf(ComposerStage.FAB) }
     var selectedPriorityFilter by remember { mutableStateOf<Priority?>(null) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
     var showFilterMenu by remember { mutableStateOf(false) }
     var pendingDeleteTask by remember { mutableStateOf<Task?>(null) }
+    var isSelectionMode by remember { mutableStateOf(false) }
+    var selectedTaskIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var showBulkAssignDialog by remember { mutableStateOf(false) }
+    var showBulkPriorityMenu by remember { mutableStateOf(false) }
+    var pendingBulkDeleteTasks by remember { mutableStateOf<List<Task>?>(null) }
     val appPrefs = LocalAppPreferences.current
     val openSearch = LocalOpenSearch.current
+    val feedbackManager = LocalFeedbackManager.current
+
+    val hasBulkActions = allowSelection && (
+        onBulkMoveToToday != null ||
+            onBulkAssignAreaProject != null ||
+            onBulkSetPriority != null ||
+            onBulkDelete != null
+        )
 
     val requestDeleteTask: (Task) -> Unit = { task ->
         if (appPrefs.confirmBeforeDelete) {
@@ -127,27 +164,40 @@ fun TaskListScreen(
             tasks.filter { it.priority == selectedPriorityFilter }
         }
     }
-    val remainingCount = remember(displayedTasks) {
-        displayedTasks.count { !it.isCompleted }
+
+    LaunchedEffect(displayedTasks, isSelectionMode) {
+        if (isSelectionMode) {
+            val validIds = displayedTasks.mapTo(mutableSetOf()) { it.id }
+            val pruned = selectedTaskIds.intersect(validIds)
+            if (pruned.size != selectedTaskIds.size) {
+                selectedTaskIds = pruned
+            }
+            if (displayedTasks.isEmpty()) {
+                isSelectionMode = false
+                selectedTaskIds = emptySet()
+            }
+        }
+    }
+
+    val selectedTasks = remember(displayedTasks, selectedTaskIds) {
+        displayedTasks.filter { it.id in selectedTaskIds }
+    }
+
+    fun exitSelectionMode() {
+        isSelectionMode = false
+        selectedTaskIds = emptySet()
+        showBulkPriorityMenu = false
+        showBulkAssignDialog = false
+    }
+
+    BackHandler(enabled = isSelectionMode) {
+        exitSelectionMode()
     }
 
     val backgroundScale by animateFloatAsState(
         targetValue = if (composerStage == ComposerStage.FAB) 1f else 0.96f,
         animationSpec = TaskMasterMotion.emphasizedTween(340),
         label = "composerBgScale"
-    )
-    val filterIconTint by animateColorAsState(
-        targetValue = if (selectedPriorityFilter != null)
-            MaterialTheme.colorScheme.primary
-        else
-            MaterialTheme.colorScheme.onSurface,
-        animationSpec = TaskMasterMotion.emphasizedTween(TaskMasterMotion.DurationFast),
-        label = "filterIconTint"
-    )
-    val filterIconRotation by animateFloatAsState(
-        targetValue = if (selectedPriorityFilter != null) -12f else 0f,
-        animationSpec = TaskMasterMotion.BouncySpringFloat,
-        label = "filterIconRotation"
     )
 
     val snackbarHostState = LocalSnackbarHostState.current
@@ -170,102 +220,197 @@ fun TaskListScreen(
                 }
             },
             topBar = {
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (!titleEmoji.isNullOrBlank()) {
-                            Text(
-                                text = titleEmoji,
-                                fontSize = 20.sp,
-                                modifier = Modifier.padding(end = 10.dp)
-                            )
-                        } else if (titleIcon != null) {
-                            Icon(
-                                imageVector = titleIcon,
-                                contentDescription = null,
-                                tint = titleIconTint,
-                                modifier = Modifier
-                                    .padding(end = 10.dp)
-                                    .size(22.dp)
-                            )
-                        }
-                        AnimatedContent(
-                            targetState = title,
-                            transitionSpec = {
-                                fadeIn(TaskMasterMotion.emphasizedTween(220))
-                                    .togetherWith(fadeOut(TaskMasterMotion.emphasizedTween(150)))
+                AnimatedContent(
+                    targetState = isSelectionMode,
+                    transitionSpec = {
+                        fadeIn(TaskMasterMotion.emphasizedTween(180))
+                            .togetherWith(fadeOut(TaskMasterMotion.emphasizedTween(140)))
+                    },
+                    label = "topBarSelectionMode"
+                ) { selecting ->
+                    if (selecting) {
+                        val allSelected = displayedTasks.isNotEmpty() && selectedTaskIds.size == displayedTasks.size
+                        TopAppBar(
+                            title = {
+                                Text(
+                                    text = if (selectedTaskIds.isEmpty()) "Select tasks" else "${selectedTaskIds.size} selected",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             },
-                            label = "topBarTitle"
-                        ) { screenTitle ->
-                            Text(screenTitle)
-                        }
-                        AnimatedVisibility(
-                            visible = remainingCount > 0,
-                            enter = scaleIn(TaskMasterMotion.BouncySpringFloat) +
-                                fadeIn(TaskMasterMotion.emphasizedTween(180)),
-                            exit = scaleOut(TaskMasterMotion.SnappySpringFloat) +
-                                fadeOut(TaskMasterMotion.emphasizedTween(140))
-                        ) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                shape = CircleShape,
-                                modifier = Modifier.padding(start = 10.dp)
-                            ) {
-                                RollingCountContent(
-                                    count = remainingCount,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                ) { count ->
-                                    Text(
-                                        text = count.toString(),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.primary
+                            navigationIcon = {
+                                AnimatedIconButton(onClick = { exitSelectionMode() }) {
+                                    Icon(
+                                        imageVector = TaskMasterIcons.Close,
+                                        contentDescription = "Exit selection"
                                     )
                                 }
-                            }
-                        }
-                    }
-                },
-                navigationIcon = {
-                    AnimatedIconButton(onClick = onMenuClick) {
-                        Icon(
-                            imageVector = TaskMasterIcons.Menu,
-                            contentDescription = "Open menu"
-                        )
-                    }
-                },
-                actions = {
-                    extraTopBarActions()
-                    AnimatedIconButton(onClick = onOpenFocusTimer) {
-                        Icon(
-                            imageVector = TaskMasterIcons.Timer,
-                            contentDescription = "Open Focus Timer"
-                        )
-                    }
-                    Box {
-                        FilterActionButton(
-                            selectedPriority = selectedPriorityFilter,
-                            filterIconTint = filterIconTint,
-                            filterIconRotation = filterIconRotation,
-                            onClick = { showFilterMenu = true }
-                        )
-                        PriorityFilterMenu(
-                            expanded = showFilterMenu,
-                            selectedPriority = selectedPriorityFilter,
-                            onSelectPriority = { priority ->
-                                selectedPriorityFilter = priority
-                                showFilterMenu = false
                             },
-                            onDismiss = { showFilterMenu = false }
+                            actions = {
+                                TextButton(
+                                    onClick = {
+                                        feedbackManager.performLightTickHaptic()
+                                        selectedTaskIds = if (allSelected) {
+                                            emptySet()
+                                        } else {
+                                            displayedTasks.mapTo(mutableSetOf()) { it.id }
+                                        }
+                                    }
+                                ) {
+                                    Text(
+                                        text = if (allSelected) "None" else "All",
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = MaterialTheme.colorScheme.background,
+                                titleContentColor = MaterialTheme.colorScheme.onBackground,
+                                navigationIconContentColor = MaterialTheme.colorScheme.onBackground
+                            )
+                        )
+                    } else {
+                        TopAppBar(
+                            title = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (!titleEmoji.isNullOrBlank()) {
+                                        Text(
+                                            text = titleEmoji,
+                                            fontSize = 20.sp,
+                                            modifier = Modifier.padding(end = 10.dp)
+                                        )
+                                    } else if (titleIcon != null) {
+                                        Icon(
+                                            imageVector = titleIcon,
+                                            contentDescription = null,
+                                            tint = titleIconTint,
+                                            modifier = Modifier
+                                                .padding(end = 10.dp)
+                                                .size(22.dp)
+                                        )
+                                    }
+                                    AnimatedContent(
+                                        targetState = title,
+                                        transitionSpec = {
+                                            fadeIn(TaskMasterMotion.emphasizedTween(220))
+                                                .togetherWith(fadeOut(TaskMasterMotion.emphasizedTween(150)))
+                                        },
+                                        modifier = Modifier.weight(1f, fill = false),
+                                        label = "topBarTitle"
+                                    ) { screenTitle ->
+                                        Text(
+                                            text = screenTitle,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            },
+                            navigationIcon = {
+                                AnimatedIconButton(onClick = onMenuClick) {
+                                    Icon(
+                                        imageVector = TaskMasterIcons.Menu,
+                                        contentDescription = "Open menu"
+                                    )
+                                }
+                            },
+                            actions = {
+                                Box {
+                                    AnimatedIconButton(onClick = { showOverflowMenu = true }) {
+                                        Box {
+                                            Icon(
+                                                imageVector = TaskMasterIcons.MoreHoriz,
+                                                contentDescription = "More options",
+                                                tint = if (selectedPriorityFilter != null) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                }
+                                            )
+                                            androidx.compose.animation.AnimatedVisibility(
+                                                visible = selectedPriorityFilter != null,
+                                                enter = scaleIn(TaskMasterMotion.BouncySpringFloat) + fadeIn(),
+                                                exit = scaleOut() + fadeOut(),
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .size(7.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .clip(CircleShape)
+                                                        .background(
+                                                            selectedPriorityFilter?.displayColor()
+                                                                ?: MaterialTheme.colorScheme.primary
+                                                        )
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    val isEInkMenu = LocalIsEInkTheme.current
+                                    TaskMasterDropdownMenu(
+                                        expanded = showOverflowMenu,
+                                        onDismissRequest = { showOverflowMenu = false }
+                                    ) {
+                                        if (hasBulkActions && displayedTasks.isNotEmpty()) {
+                                            TaskMasterMenuItem(
+                                                text = "Select Tasks",
+                                                icon = TaskMasterIcons.SelectMultiple,
+                                                iconTint = if (isEInkMenu) MaterialTheme.colorScheme.primary else Things3Blue,
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    feedbackManager.performLightTickHaptic()
+                                                    isSelectionMode = true
+                                                    selectedTaskIds = emptySet()
+                                                }
+                                            )
+                                        }
+                                        TaskMasterMenuItem(
+                                            text = "Focus Timer",
+                                            icon = TaskMasterIcons.Timer,
+                                            iconTint = if (isEInkMenu) MaterialTheme.colorScheme.primary else Things3PomodoroCoral,
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                onOpenFocusTimer()
+                                            }
+                                        )
+                                        TaskMasterMenuItem(
+                                            text = selectedPriorityFilter?.let { "Priority: ${it.label}" } ?: "Filter by Priority",
+                                            icon = selectedPriorityFilter?.flagIcon() ?: TaskMasterIcons.FilterList,
+                                            iconTint = when {
+                                                selectedPriorityFilter != null -> selectedPriorityFilter!!.displayColor()
+                                                isEInkMenu -> MaterialTheme.colorScheme.primary
+                                                else -> PriorityMediumColor
+                                            },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                showFilterMenu = true
+                                            }
+                                        )
+                                        extraOverflowMenuItems { showOverflowMenu = false }
+                                    }
+
+                                    PriorityFilterMenu(
+                                        expanded = showFilterMenu,
+                                        selectedPriority = selectedPriorityFilter,
+                                        onSelectPriority = { priority ->
+                                            selectedPriorityFilter = priority
+                                            showFilterMenu = false
+                                        },
+                                        onDismiss = { showFilterMenu = false }
+                                    )
+                                }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = MaterialTheme.colorScheme.background,
+                                titleContentColor = MaterialTheme.colorScheme.onBackground,
+                                navigationIconContentColor = MaterialTheme.colorScheme.onBackground
+                            )
                         )
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onBackground
-                )
-            )
-        }
+                }
+            }
     ) { padding ->
         Column(
             modifier = Modifier
@@ -335,8 +480,8 @@ fun TaskListScreen(
                         }
                     }
 
-                    val hasAnyReorderableSection = remember(sections, customListContent) {
-                        customListContent == null && sections.any { it.onReorderSection != null && it.tasks.size > 1 }
+                    val hasAnyReorderableSection = remember(sections, customListContent, isSelectionMode) {
+                        !isSelectionMode && customListContent == null && sections.any { it.onReorderSection != null && it.tasks.size > 1 }
                     }
 
                     val dragContainerModifier = Modifier.containerVerticalDragToReorder(
@@ -360,7 +505,7 @@ fun TaskListScreen(
                                 (localSectionTasks[sec.id] ?: sec.tasks).any { it.id == taskId }
                             }
                             if (owning != null) {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                feedbackManager.playCue(SoundCue.DRAG_PICKUP)
                                 draggedTaskId = taskId
                                 draggedSectionId = owning.id
                                 dragOffsetY = 0f
@@ -479,6 +624,16 @@ fun TaskListScreen(
                                             task = task,
                                             showBelongsToBadge = showBelongsToBadge,
                                             isDragging = isDragging,
+                                            selectionMode = isSelectionMode,
+                                            isSelected = task.id in selectedTaskIds,
+                                            onToggleSelect = {
+                                                feedbackManager.performLightTickHaptic()
+                                                selectedTaskIds = if (task.id in selectedTaskIds) {
+                                                    selectedTaskIds - task.id
+                                                } else {
+                                                    selectedTaskIds + task.id
+                                                }
+                                            },
                                             onTaskClick = { onTaskClick(task) },
                                             onToggleComplete = { onToggleComplete(task) },
                                             onSelectPriority = { priority -> onSetPriority(task, priority) },
@@ -496,7 +651,7 @@ fun TaskListScreen(
         }
 
         AnimatedVisibility(
-            visible = composerStage == ComposerStage.FAB,
+            visible = composerStage == ComposerStage.FAB && !isSelectionMode,
             enter = fadeIn(TaskMasterMotion.emphasizedTween(220)) + scaleIn(
                 initialScale = 0.94f,
                 animationSpec = TaskMasterMotion.emphasizedTween(220)
@@ -574,7 +729,7 @@ fun TaskListScreen(
             }
         }
 
-        if (allowAdd) {
+        if (allowAdd && !isSelectionMode) {
             AddTaskComposerOverlay(
                 stage = composerStage,
                 onStageChange = { composerStage = it },
@@ -588,6 +743,85 @@ fun TaskListScreen(
                 onCreateArea = onCreateArea,
                 onCreateProject = onCreateProject,
                 onSaveDraft = onAddTask
+            )
+        }
+
+        // Floating Bulk Multi-Select Action Bar
+        AnimatedVisibility(
+            visible = isSelectionMode,
+            enter = slideInVertically(TaskMasterMotion.emphasizedTween(240)) { it / 2 } +
+                fadeIn(TaskMasterMotion.emphasizedTween(200)),
+            exit = slideOutVertically(TaskMasterMotion.emphasizedTween(180)) { it / 2 } +
+                fadeOut(TaskMasterMotion.emphasizedTween(150)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+        ) {
+            BulkSelectionActionBar(
+                enabled = selectedTasks.isNotEmpty(),
+                showMoveToToday = onBulkMoveToToday != null,
+                showAssign = onBulkAssignAreaProject != null,
+                showPriority = onBulkSetPriority != null,
+                showDelete = onBulkDelete != null,
+                priorityMenuExpanded = showBulkPriorityMenu,
+                onDismissPriorityMenu = { showBulkPriorityMenu = false },
+                onMoveToToday = {
+                    val batch = selectedTasks
+                    exitSelectionMode()
+                    onBulkMoveToToday?.invoke(batch)
+                },
+                onOpenAssign = { showBulkAssignDialog = true },
+                onOpenPriority = { showBulkPriorityMenu = true },
+                onSelectPriority = { priority ->
+                    val batch = selectedTasks
+                    exitSelectionMode()
+                    onBulkSetPriority?.invoke(batch, priority)
+                },
+                onDelete = {
+                    val batch = selectedTasks
+                    if (appPrefs.confirmBeforeDelete) {
+                        pendingBulkDeleteTasks = batch
+                    } else {
+                        exitSelectionMode()
+                        onBulkDelete?.invoke(batch)
+                    }
+                }
+            )
+        }
+
+        if (showBulkAssignDialog && selectedTasks.isNotEmpty()) {
+            BulkAssignAreaProjectDialog(
+                selectedCount = selectedTasks.size,
+                areas = areas,
+                projects = projects,
+                onDismiss = { showBulkAssignDialog = false },
+                onAssign = { areaId, projectId ->
+                    val batch = selectedTasks
+                    exitSelectionMode()
+                    onBulkAssignAreaProject?.invoke(batch, areaId, projectId)
+                }
+            )
+        }
+
+        pendingBulkDeleteTasks?.let { targets ->
+            AlertDialog(
+                onDismissRequest = { pendingBulkDeleteTasks = null },
+                title = { Text("Delete ${targets.size} ${if (targets.size == 1) "To-Do" else "To-Dos"}?") },
+                text = { Text("Selected tasks will be moved to Trash and kept for 30 days.") },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            val batch = targets
+                            pendingBulkDeleteTasks = null
+                            exitSelectionMode()
+                            onBulkDelete?.invoke(batch)
+                        }
+                    ) { Text("Delete", color = PriorityHighColor, fontWeight = FontWeight.SemiBold) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingBulkDeleteTasks = null }) { Text("Cancel") }
+                }
             )
         }
 
@@ -608,45 +842,6 @@ fun TaskListScreen(
                     TextButton(onClick = { pendingDeleteTask = null }) { Text("Cancel") }
                 }
             )
-        }
-    }
-}
-
-@Composable
-private fun FilterActionButton(
-    selectedPriority: Priority?,
-    filterIconTint: Color,
-    filterIconRotation: Float,
-    onClick: () -> Unit
-) {
-    AnimatedIconButton(onClick = onClick) {
-        Box {
-            Icon(
-                imageVector = TaskMasterIcons.FilterList,
-                contentDescription = "Filter by priority",
-                tint = filterIconTint,
-                modifier = Modifier.graphicsLayer {
-                    rotationZ = filterIconRotation
-                }
-            )
-            AnimatedVisibility(
-                visible = selectedPriority != null,
-                enter = scaleIn(TaskMasterMotion.BouncySpringFloat) + fadeIn(),
-                exit = scaleOut() + fadeOut(),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .size(7.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(CircleShape)
-                        .background(
-                            selectedPriority?.displayColor()
-                                ?: MaterialTheme.colorScheme.primary
-                        )
-                )
-            }
         }
     }
 }
@@ -763,5 +958,277 @@ fun EmptyTaskState(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun BulkSelectionActionBar(
+    enabled: Boolean,
+    showMoveToToday: Boolean,
+    showAssign: Boolean,
+    showPriority: Boolean,
+    showDelete: Boolean,
+    priorityMenuExpanded: Boolean,
+    onDismissPriorityMenu: () -> Unit,
+    onMoveToToday: () -> Unit,
+    onOpenAssign: () -> Unit,
+    onOpenPriority: () -> Unit,
+    onSelectPriority: (Priority) -> Unit,
+    onDelete: () -> Unit
+) {
+    val isEInk = LocalIsEInkTheme.current
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val barSurface = if (isDark) {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+
+    Surface(
+        color = barSurface,
+        shape = RoundedCornerShape(22.dp),
+        shadowElevation = if (isEInk) 0.dp else if (isDark) 10.dp else 6.dp,
+        border = if (isEInk) BorderStroke(1.25.dp, MaterialTheme.colorScheme.outline) else null,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (isEInk) {
+                    Modifier
+                } else {
+                    Modifier.shadow(
+                        elevation = if (isDark) 12.dp else 10.dp,
+                        shape = RoundedCornerShape(22.dp),
+                        ambientColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.14f),
+                        spotColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.22f),
+                        clip = false
+                    )
+                }
+            )
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 8.dp)
+        ) {
+            if (showMoveToToday) {
+                BulkActionButton(
+                    icon = TaskMasterIcons.Star,
+                    label = "Today",
+                    tint = if (isEInk) MaterialTheme.colorScheme.primary else Things3TodayYellow,
+                    enabled = enabled,
+                    onClick = onMoveToToday,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (showAssign) {
+                BulkActionButton(
+                    icon = TaskMasterIcons.Folder,
+                    label = "Move",
+                    tint = if (isEInk) MaterialTheme.colorScheme.primary else Things3Blue,
+                    enabled = enabled,
+                    onClick = onOpenAssign,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (showPriority) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    BulkActionButton(
+                        icon = TaskMasterIcons.Flag,
+                        label = "Priority",
+                        tint = if (isEInk) MaterialTheme.colorScheme.primary else PriorityMediumColor,
+                        enabled = enabled,
+                        onClick = onOpenPriority,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    PriorityMenu(
+                        expanded = priorityMenuExpanded,
+                        selectedPriority = Priority.NONE,
+                        onSelectPriority = onSelectPriority,
+                        onDismiss = onDismissPriorityMenu
+                    )
+                }
+            }
+            if (showDelete) {
+                BulkActionButton(
+                    icon = TaskMasterIcons.Delete,
+                    label = "Delete",
+                    tint = if (isEInk) MaterialTheme.colorScheme.primary else PriorityHighColor,
+                    enabled = enabled,
+                    onClick = onDelete,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BulkActionButton(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val contentAlpha = if (enabled) 1f else 0.38f
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .pressScale(interaction, pressedScale = 0.93f)
+            .clickable(
+                enabled = enabled,
+                interactionSource = interaction,
+                indication = ripple(),
+                onClick = onClick
+            )
+            .padding(vertical = 6.dp, horizontal = 4.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = tint.copy(alpha = contentAlpha),
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun BulkAssignAreaProjectDialog(
+    selectedCount: Int,
+    areas: List<Area>,
+    projects: List<Project>,
+    onDismiss: () -> Unit,
+    onAssign: (areaId: Long?, projectId: Long?) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Move $selectedCount ${if (selectedCount == 1) "task" else "tasks"}",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                BulkAssignOptionRow(
+                    label = "No Area or Project (Inbox)",
+                    icon = TaskMasterIcons.Inbox,
+                    emoji = null,
+                    tint = Things3Blue,
+                    indented = false,
+                    onClick = { onAssign(null, null) }
+                )
+
+                if (areas.isNotEmpty() || projects.isNotEmpty()) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                }
+
+                areas.forEach { area ->
+                    BulkAssignOptionRow(
+                        label = area.title,
+                        icon = TaskMasterIcons.Folder,
+                        emoji = area.iconName,
+                        tint = area.resolvedColor(),
+                        indented = false,
+                        onClick = { onAssign(area.id, null) }
+                    )
+                    projects.filter { it.areaId == area.id }.forEach { project ->
+                        BulkAssignOptionRow(
+                            label = project.title,
+                            icon = TaskMasterIcons.ViewAgenda,
+                            emoji = project.iconName,
+                            tint = project.resolvedColor(),
+                            indented = true,
+                            onClick = { onAssign(area.id, project.id) }
+                        )
+                    }
+                }
+
+                val standalone = projects.filter { it.areaId == null }
+                if (standalone.isNotEmpty()) {
+                    if (areas.isNotEmpty()) {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    }
+                    standalone.forEach { project ->
+                        BulkAssignOptionRow(
+                            label = project.title,
+                            icon = TaskMasterIcons.ViewAgenda,
+                            emoji = project.iconName,
+                            tint = project.resolvedColor(),
+                            indented = false,
+                            onClick = { onAssign(null, project.id) }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun BulkAssignOptionRow(
+    label: String,
+    icon: ImageVector,
+    emoji: String?,
+    tint: Color,
+    indented: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(
+                start = if (indented) 28.dp else 8.dp,
+                end = 8.dp,
+                top = 9.dp,
+                bottom = 9.dp
+            )
+    ) {
+        EntityGlyph(
+            emoji = emoji,
+            fallbackIcon = icon,
+            tint = tint,
+            size = 18.dp
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

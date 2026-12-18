@@ -85,6 +85,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.suhaas.taskmaster.audio.LocalFeedbackManager
+import com.suhaas.taskmaster.audio.SoundCue
 import com.suhaas.taskmaster.domain.model.Area
 import com.suhaas.taskmaster.domain.model.Attachment
 import com.suhaas.taskmaster.domain.model.AttachmentType
@@ -169,6 +171,7 @@ fun TaskDetailSheet(
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val feedbackManager = LocalFeedbackManager.current
 
     var titleText by remember(task.id) { mutableStateOf(task.title) }
     var notesText by remember(task.id) { mutableStateOf(task.notes) }
@@ -1050,7 +1053,7 @@ fun TaskDetailSheet(
                                             }
                                         },
                                         onDragStart = { id, _ ->
-                                            subHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            feedbackManager.playCue(SoundCue.DRAG_PICKUP)
                                             draggedSubId = id
                                             isDraggingSubtask = true
                                             subDragOffsetY = 0f

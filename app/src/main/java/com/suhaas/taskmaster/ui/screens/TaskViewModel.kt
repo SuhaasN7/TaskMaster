@@ -2,6 +2,9 @@ package com.suhaas.taskmaster.ui.screens
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.suhaas.taskmaster.audio.FeedbackManager
+import com.suhaas.taskmaster.audio.NoOpFeedbackManager
+import com.suhaas.taskmaster.audio.SoundCue
 import com.suhaas.taskmaster.data.repository.TaskRepository
 import com.suhaas.taskmaster.domain.model.Area
 import com.suhaas.taskmaster.domain.model.Attachment
@@ -54,7 +57,8 @@ class TaskViewModel @Inject constructor(
     private val repository: TaskRepository,
     private val reminderScheduler: ReminderScheduler,
     private val focusTimerController: FocusTimerController,
-    private val clockProvider: ClockProvider
+    private val clockProvider: ClockProvider,
+    private val feedbackManager: FeedbackManager = NoOpFeedbackManager
 ) : ViewModel() {
 
     private val _currentEpochDay = MutableStateFlow(clockProvider.today().toEpochDay())
@@ -122,10 +126,24 @@ class TaskViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val trashedTasks: StateFlow<List<Task>> = repository.getDeletedTasks()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val areas: StateFlow<List<Area>> = repository.getAreas()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val projects: StateFlow<List<Project>> = repository.getProjects()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val activeProjects: StateFlow<List<Project>> = projects
+        .map { list -> list.filter { it.status == TaskStatus.OPEN } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val completedProjects: StateFlow<List<Project>> = projects
+        .map { list ->
+            list.filter { it.status == TaskStatus.COMPLETED }
+                .sortedByDescending { it.completedAt ?: it.updatedAt }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val activeTimeSession: StateFlow<TimeSession?> = repository.getActiveTimeSession()
@@ -173,11 +191,15 @@ class TaskViewModel @Inject constructor(
     private val _deletedTaskEvents = MutableSharedFlow<Task>(extraBufferCapacity = 1)
     val deletedTaskEvents: SharedFlow<Task> = _deletedTaskEvents.asSharedFlow()
 
+    private val _deletedBatchEvents = MutableSharedFlow<List<Task>>(extraBufferCapacity = 1)
+    val deletedBatchEvents: SharedFlow<List<Task>> = _deletedBatchEvents.asSharedFlow()
+
     private var tickerJob: Job? = null
 
     init {
         observeActiveTimer()
         scheduleMidnightRollover()
+        purgeExpiredTrash()
     }
 
     private fun observeActiveTimer() {
@@ -201,6 +223,7 @@ class TaskViewModel @Inject constructor(
                                 endedAtMillis = now
                             )
                         )
+                        feedbackManager.playCue(SoundCue.POMODORO_COMPLETE)
                         focusTimerController.syncSession(null, null)
                         return@collectLatest
                     }
@@ -227,6 +250,7 @@ class TaskViewModel @Inject constructor(
                                             endedAtMillis = tickNow
                                         )
                                     )
+                                    feedbackManager.playCue(SoundCue.POMODORO_COMPLETE)
                                     break
                                 }
                             }
@@ -262,6 +286,14 @@ class TaskViewModel @Inject constructor(
         val active = activeTimeSession.value
         if (active != null && active.status == TimeSessionStatus.RUNNING) {
             _timerElapsedSeconds.value = active.computeElapsedSeconds(clockProvider.nowMillis())
+        }
+        purgeExpiredTrash()
+    }
+
+    fun purgeExpiredTrash() {
+        viewModelScope.launch {
+            val cutoff = clockProvider.nowMillis() - TRASH_RETENTION_MILLIS
+            repository.purgeExpiredTrash(cutoff)
         }
     }
 
@@ -303,6 +335,7 @@ class TaskViewModel @Inject constructor(
                 headingId = headingId,
                 recurrenceRule = recurrenceRule
             )
+            feedbackManager.playCue(SoundCue.TASK_SAVED)
         }
     }
 
@@ -321,6 +354,7 @@ class TaskViewModel @Inject constructor(
                         triggerAtMillis = reminder.triggerAtMillis
                     )
                 }
+            feedbackManager.playCue(SoundCue.TASK_SAVED)
         }
     }
 
@@ -341,8 +375,10 @@ class TaskViewModel @Inject constructor(
             repository.toggleComplete(task, completionDate = clockProvider.today())
             if (completing) {
                 cancelTaskReminders(task)
+                feedbackManager.playCue(SoundCue.TASK_COMPLETE)
             } else {
                 rescheduleFutureReminders(task)
+                feedbackManager.performLightTickHaptic()
             }
         }
     }
@@ -367,7 +403,8 @@ class TaskViewModel @Inject constructor(
     fun deleteTask(task: Task) {
         viewModelScope.launch {
             cancelTaskReminders(task)
-            repository.deleteTask(task)
+            repository.softDeleteTask(task, deletedAtMillis = clockProvider.nowMillis())
+            feedbackManager.playCue(SoundCue.SWIPE_DELETE)
             _deletedTaskEvents.tryEmit(task)
         }
     }
@@ -378,6 +415,69 @@ class TaskViewModel @Inject constructor(
             if (task.status == TaskStatus.OPEN) {
                 rescheduleFutureReminders(task)
             }
+            feedbackManager.performLightTickHaptic()
+        }
+    }
+
+    fun permanentlyDeleteTask(task: Task) {
+        viewModelScope.launch {
+            cancelTaskReminders(task)
+            repository.permanentlyDeleteTask(task)
+            feedbackManager.playCue(SoundCue.SWIPE_DELETE)
+        }
+    }
+
+    fun emptyTrash() {
+        viewModelScope.launch {
+            trashedTasks.value.forEach { cancelTaskReminders(it) }
+            repository.emptyTrash()
+            feedbackManager.playCue(SoundCue.SWIPE_DELETE)
+        }
+    }
+
+    fun bulkMoveToToday(selectedTasks: List<Task>) {
+        if (selectedTasks.isEmpty()) return
+        viewModelScope.launch {
+            repository.bulkMoveToToday(selectedTasks, todayEpochDay = clockProvider.today().toEpochDay())
+            feedbackManager.playCue(SoundCue.TASK_SAVED)
+        }
+    }
+
+    fun bulkAssignAreaProject(selectedTasks: List<Task>, areaId: Long?, projectId: Long?) {
+        if (selectedTasks.isEmpty()) return
+        viewModelScope.launch {
+            repository.bulkAssignAreaProject(selectedTasks, areaId = areaId, projectId = projectId)
+            feedbackManager.playCue(SoundCue.TASK_SAVED)
+        }
+    }
+
+    fun bulkSetPriority(selectedTasks: List<Task>, priority: Priority) {
+        if (selectedTasks.isEmpty()) return
+        viewModelScope.launch {
+            repository.bulkSetPriority(selectedTasks, priority = priority)
+            feedbackManager.playCue(SoundCue.TASK_SAVED)
+        }
+    }
+
+    fun bulkDeleteTasks(selectedTasks: List<Task>) {
+        if (selectedTasks.isEmpty()) return
+        viewModelScope.launch {
+            selectedTasks.forEach { cancelTaskReminders(it) }
+            repository.softDeleteTasks(
+                taskIds = selectedTasks.map { it.id },
+                deletedAtMillis = clockProvider.nowMillis()
+            )
+            feedbackManager.playCue(SoundCue.SWIPE_DELETE)
+            _deletedBatchEvents.tryEmit(selectedTasks)
+        }
+    }
+
+    fun bulkRestoreTasks(selectedTasks: List<Task>) {
+        if (selectedTasks.isEmpty()) return
+        viewModelScope.launch {
+            repository.restoreTasks(selectedTasks.map { it.id })
+            selectedTasks.filter { it.status == TaskStatus.OPEN }.forEach { rescheduleFutureReminders(it) }
+            feedbackManager.performLightTickHaptic()
         }
     }
 
@@ -461,13 +561,19 @@ class TaskViewModel @Inject constructor(
     }
 
     fun toggleProjectComplete(project: Project) {
-        val nextStatus = if (project.status == TaskStatus.COMPLETED) TaskStatus.OPEN else TaskStatus.COMPLETED
+        val completing = project.status != TaskStatus.COMPLETED
+        val nextStatus = if (completing) TaskStatus.COMPLETED else TaskStatus.OPEN
         updateProject(
             project.copy(
                 status = nextStatus,
-                completedAt = if (nextStatus == TaskStatus.COMPLETED) clockProvider.nowMillis() else null
+                completedAt = if (completing) clockProvider.nowMillis() else null
             )
         )
+        if (completing) {
+            feedbackManager.playCue(SoundCue.TASK_COMPLETE)
+        } else {
+            feedbackManager.performLightTickHaptic()
+        }
     }
 
     fun deleteProject(project: Project) {
@@ -495,7 +601,15 @@ class TaskViewModel @Inject constructor(
     }
 
     fun toggleSubtask(subtask: Subtask) {
-        viewModelScope.launch { repository.toggleSubtask(subtask) }
+        viewModelScope.launch {
+            val completing = !subtask.isCompleted
+            repository.toggleSubtask(subtask)
+            if (completing) {
+                feedbackManager.playCue(SoundCue.SUBTASK_TICK)
+            } else {
+                feedbackManager.performLightTickHaptic()
+            }
+        }
     }
 
     fun deleteSubtask(subtask: Subtask) {
@@ -676,6 +790,9 @@ class TaskViewModel @Inject constructor(
     }
 
     companion object {
+        const val TRASH_RETENTION_DAYS = 30L
+        const val TRASH_RETENTION_MILLIS = TRASH_RETENTION_DAYS * 24L * 60L * 60L * 1000L
+
         fun phaseDefaultSeconds(phase: PomodoroPhase): Int? = when (phase) {
             PomodoroPhase.FOCUS -> 25 * 60
             PomodoroPhase.SHORT_BREAK -> 5 * 60

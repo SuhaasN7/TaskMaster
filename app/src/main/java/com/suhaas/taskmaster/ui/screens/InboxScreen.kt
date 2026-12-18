@@ -19,7 +19,7 @@ fun InboxScreen(
 ) {
     val tasks by viewModel.inboxTasks.collectAsStateWithLifecycle()
     val areas by viewModel.areas.collectAsStateWithLifecycle()
-    val projects by viewModel.projects.collectAsStateWithLifecycle()
+    val projects by viewModel.activeProjects.collectAsStateWithLifecycle()
 
     TaskListScreen(
         title = "Inbox",
@@ -32,6 +32,10 @@ fun InboxScreen(
         onCreateArea = { title, cb -> viewModel.addArea(title, onCreated = cb) },
         onCreateProject = { title, areaId, cb -> viewModel.addProject(title, areaId, onCreated = cb) },
         onReorderTasks = viewModel::reorderTasks,
+        onBulkMoveToToday = viewModel::bulkMoveToToday,
+        onBulkAssignAreaProject = viewModel::bulkAssignAreaProject,
+        onBulkSetPriority = viewModel::bulkSetPriority,
+        onBulkDelete = viewModel::bulkDeleteTasks,
         defaultBucket = ScheduleBucket.INBOX,
         onMenuClick = onMenuClick,
         onTaskClick = onOpenTask,

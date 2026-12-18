@@ -14,6 +14,7 @@ import com.suhaas.taskmaster.data.preferences.AppPreferencesRepository
 import com.suhaas.taskmaster.domain.model.AppPreferences
 import com.suhaas.taskmaster.domain.model.AppThemeMode
 import com.suhaas.taskmaster.domain.model.AttachmentType
+import com.suhaas.taskmaster.domain.model.CompletionSoundStyle
 import com.suhaas.taskmaster.domain.model.DefaultStartScreen
 import com.suhaas.taskmaster.domain.model.PomodoroPhase
 import com.suhaas.taskmaster.domain.model.RecurrenceFrequency
@@ -140,7 +141,7 @@ class TaskMasterBackupManager @Inject constructor(
         val taskById = tasks.associateBy { it.id }
         reminders.filter { it.isEnabled && !it.isTriggered && it.triggerAtMillis > now }.forEach { rem ->
             val task = taskById[rem.taskId]
-            if (task != null && task.status == TaskStatus.OPEN) {
+            if (task != null && task.status == TaskStatus.OPEN && task.deletedAt == null) {
                 reminderScheduler.scheduleReminder(
                     reminderId = rem.id,
                     taskTitle = task.title,
@@ -182,6 +183,8 @@ class TaskMasterBackupManager @Inject constructor(
         put("confirmBeforeDelete", confirmBeforeDelete)
         put("defaultPomodoroMinutes", defaultPomodoroMinutes)
         put("compactTaskRows", compactTaskRows)
+        put("completionSoundStyle", completionSoundStyle.name)
+        put("hapticsEnabled", hapticsEnabled)
     }
 
     private fun JSONObject.toAppPreferences() = AppPreferences(
@@ -192,7 +195,11 @@ class TaskMasterBackupManager @Inject constructor(
         nlpEnabledByDefault = optBoolean("nlpEnabledByDefault", true),
         confirmBeforeDelete = optBoolean("confirmBeforeDelete", false),
         defaultPomodoroMinutes = optInt("defaultPomodoroMinutes", 25).coerceIn(5, 120),
-        compactTaskRows = optBoolean("compactTaskRows", false)
+        compactTaskRows = optBoolean("compactTaskRows", false),
+        completionSoundStyle = optString("completionSoundStyle").let {
+            runCatching { CompletionSoundStyle.valueOf(it) }.getOrDefault(CompletionSoundStyle.BUBBLE_POP)
+        },
+        hapticsEnabled = optBoolean("hapticsEnabled", true)
     )
 
     private fun AreaEntity.toJson() = JSONObject().apply {
@@ -293,6 +300,7 @@ class TaskMasterBackupManager @Inject constructor(
         put("parentTemplateId", parentTemplateId ?: JSONObject.NULL)
         put("sortOrder", sortOrder)
         put("completedAt", completedAt ?: JSONObject.NULL)
+        put("deletedAt", deletedAt ?: JSONObject.NULL)
         put("createdAt", createdAt)
         put("updatedAt", updatedAt)
     }
@@ -323,6 +331,7 @@ class TaskMasterBackupManager @Inject constructor(
         parentTemplateId = optLongOrNull("parentTemplateId"),
         sortOrder = optInt("sortOrder", 0),
         completedAt = optLongOrNull("completedAt"),
+        deletedAt = optLongOrNull("deletedAt"),
         createdAt = optLong("createdAt", System.currentTimeMillis()),
         updatedAt = optLong("updatedAt", System.currentTimeMillis())
     )

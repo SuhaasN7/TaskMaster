@@ -1,5 +1,7 @@
 package com.suhaas.taskmaster.di
 
+import com.suhaas.taskmaster.audio.AndroidFeedbackManager
+import com.suhaas.taskmaster.audio.FeedbackManager
 import com.suhaas.taskmaster.domain.time.ClockProvider
 import com.suhaas.taskmaster.domain.time.SystemClockProvider
 import com.suhaas.taskmaster.notification.AlarmReminderScheduler
@@ -27,4 +29,8 @@ abstract class AppModule {
     @Binds
     @Singleton
     abstract fun bindFocusTimerController(impl: AndroidFocusTimerController): FocusTimerController
+
+    @Binds
+    @Singleton
+    abstract fun bindFeedbackManager(impl: AndroidFeedbackManager): FeedbackManager
 }

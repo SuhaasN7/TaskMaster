@@ -15,6 +15,8 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import com.suhaas.taskmaster.MainActivity
 import com.suhaas.taskmaster.R
+import com.suhaas.taskmaster.audio.FeedbackManager
+import com.suhaas.taskmaster.audio.SoundCue
 import com.suhaas.taskmaster.data.repository.TaskRepository
 import com.suhaas.taskmaster.domain.model.PomodoroPhase
 import com.suhaas.taskmaster.domain.model.TimeSession
@@ -44,6 +46,9 @@ class FocusTimerService : Service() {
 
     @Inject
     lateinit var clockProvider: ClockProvider
+
+    @Inject
+    lateinit var feedbackManager: FeedbackManager
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var completionJob: Job? = null
@@ -141,6 +146,7 @@ class FocusTimerService : Service() {
                 endedAtMillis = now
             )
         )
+        feedbackManager.playCue(SoundCue.POMODORO_COMPLETE)
         postCompletionAlert(session, taskTitle)
         stopForegroundAndSelf()
     }

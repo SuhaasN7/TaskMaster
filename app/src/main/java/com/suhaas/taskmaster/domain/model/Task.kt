@@ -26,6 +26,7 @@ data class Task(
     val parentTemplateId: Long? = null,
     val sortOrder: Int = 0,
     val completedAt: Long? = null,
+    val deletedAt: Long? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val area: Area? = null,
@@ -38,6 +39,9 @@ data class Task(
 ) {
     val isCompleted: Boolean
         get() = status == TaskStatus.COMPLETED
+
+    val isDeleted: Boolean
+        get() = deletedAt != null
 
     /**
      * Compatibility accessor in epoch millis (start of scheduled day in system default zone).

@@ -1,16 +1,24 @@
 package com.suhaas.taskmaster.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.suhaas.taskmaster.ui.icons.TaskMasterIcons
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -22,10 +30,14 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.suhaas.taskmaster.audio.LocalFeedbackManager
+import com.suhaas.taskmaster.audio.SoundCue
 import com.suhaas.taskmaster.domain.model.Project
 import com.suhaas.taskmaster.domain.model.ScheduleBucket
 import com.suhaas.taskmaster.domain.model.Task
@@ -36,9 +48,11 @@ import com.suhaas.taskmaster.ui.components.DailySummaryStatsCard
 import com.suhaas.taskmaster.ui.components.DragHit
 import com.suhaas.taskmaster.ui.components.EntityGlyph
 import com.suhaas.taskmaster.ui.components.TaskListSection
+import com.suhaas.taskmaster.ui.components.TaskMasterMenuItem
 import com.suhaas.taskmaster.ui.components.containerVerticalDragToReorder
 import com.suhaas.taskmaster.ui.components.containsPoint
 import com.suhaas.taskmaster.ui.components.resolvedColor
+import com.suhaas.taskmaster.ui.theme.LocalIsEInkTheme
 import com.suhaas.taskmaster.ui.theme.PriorityHighColor
 import com.suhaas.taskmaster.ui.theme.TaskMasterMotion
 import com.suhaas.taskmaster.ui.theme.Things3AnytimeTeal
@@ -57,7 +71,7 @@ fun SomedayScreen(
 ) {
     val tasks by viewModel.somedayTasks.collectAsStateWithLifecycle()
     val areas by viewModel.areas.collectAsStateWithLifecycle()
-    val projects by viewModel.projects.collectAsStateWithLifecycle()
+    val projects by viewModel.activeProjects.collectAsStateWithLifecycle()
 
     TaskListScreen(
         title = "Someday",
@@ -70,6 +84,10 @@ fun SomedayScreen(
         onCreateArea = { title, cb -> viewModel.addArea(title, onCreated = cb) },
         onCreateProject = { title, areaId, cb -> viewModel.addProject(title, areaId, onCreated = cb) },
         onReorderTasks = viewModel::reorderTasks,
+        onBulkMoveToToday = viewModel::bulkMoveToToday,
+        onBulkAssignAreaProject = viewModel::bulkAssignAreaProject,
+        onBulkSetPriority = viewModel::bulkSetPriority,
+        onBulkDelete = viewModel::bulkDeleteTasks,
         defaultBucket = ScheduleBucket.SOMEDAY,
         onMenuClick = onMenuClick,
         onTaskClick = onOpenTask,
@@ -85,6 +103,7 @@ fun SomedayScreen(
 @Composable
 fun LogbookScreen(
     onMenuClick: () -> Unit,
+    onOpenProject: (Long) -> Unit,
     onOpenTask: (Task) -> Unit,
     onStartTaskFocus: (Task) -> Unit,
     onOpenFocusTimer: () -> Unit,
@@ -92,19 +111,56 @@ fun LogbookScreen(
 ) {
     val tasks by viewModel.logbookTasks.collectAsStateWithLifecycle()
     val dailyStats by viewModel.dailyFocusStats.collectAsStateWithLifecycle()
+    val areas by viewModel.areas.collectAsStateWithLifecycle()
+    val activeProjects by viewModel.activeProjects.collectAsStateWithLifecycle()
+    val completedProjects by viewModel.completedProjects.collectAsStateWithLifecycle()
+    val allTasks by viewModel.tasks.collectAsStateWithLifecycle()
 
     TaskListScreen(
         title = "Logbook",
         titleIcon = TaskMasterIcons.MenuBook,
         titleIconTint = Things3LogbookGreen,
         tasks = tasks,
+        areas = areas,
+        projects = activeProjects,
         allowAdd = false,
         showListWhenEmpty = true,
+        onBulkMoveToToday = viewModel::bulkMoveToToday,
+        onBulkAssignAreaProject = viewModel::bulkAssignAreaProject,
+        onBulkSetPriority = viewModel::bulkSetPriority,
+        onBulkDelete = viewModel::bulkDeleteTasks,
         headerContent = {
-            DailySummaryStatsCard(
-                stats = dailyStats,
-                modifier = Modifier.padding(top = 6.dp, bottom = 10.dp)
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DailySummaryStatsCard(
+                    stats = dailyStats,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
+                )
+                if (completedProjects.isNotEmpty()) {
+                    Text(
+                        text = "Completed Projects",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.padding(top = 4.dp, start = 2.dp)
+                    )
+                    completedProjects.forEach { project ->
+                        val projectTasks = allTasks.filter { it.projectId == project.id }
+                        CompletedProjectCard(
+                            project = project,
+                            taskCount = projectTasks.size,
+                            onOpen = { onOpenProject(project.id) },
+                            onReopen = { viewModel.toggleProjectComplete(project) }
+                        )
+                    }
+                    if (tasks.isNotEmpty()) {
+                        Text(
+                            text = "Completed To-Dos",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.padding(top = 6.dp, start = 2.dp)
+                        )
+                    }
+                }
+            }
         },
         onMenuClick = onMenuClick,
         onTaskClick = onOpenTask,
@@ -129,7 +185,7 @@ fun AreaScreen(
     viewModel: TaskViewModel = hiltViewModel()
 ) {
     val areas by viewModel.areas.collectAsStateWithLifecycle()
-    val projects by viewModel.projects.collectAsStateWithLifecycle()
+    val projects by viewModel.activeProjects.collectAsStateWithLifecycle()
     val allTasks by viewModel.tasks.collectAsStateWithLifecycle()
 
     val area = areas.find { it.id == areaId }
@@ -156,6 +212,10 @@ fun AreaScreen(
         onCreateArea = { title, cb -> viewModel.addArea(title, onCreated = cb) },
         onCreateProject = { title, areaId, cb -> viewModel.addProject(title, areaId, onCreated = cb) },
         onReorderTasks = viewModel::reorderTasks,
+        onBulkMoveToToday = viewModel::bulkMoveToToday,
+        onBulkAssignAreaProject = viewModel::bulkAssignAreaProject,
+        onBulkSetPriority = viewModel::bulkSetPriority,
+        onBulkDelete = viewModel::bulkDeleteTasks,
         defaultBucket = ScheduleBucket.ANYTIME,
         defaultAreaId = areaId,
         showBelongsToBadge = false,
@@ -167,18 +227,31 @@ fun AreaScreen(
         onSetPriority = viewModel::setPriority,
         onStartTaskFocus = onStartTaskFocus,
         onOpenFocusTimer = onOpenFocusTimer,
-        extraTopBarActions = {
+        extraOverflowMenuItems = { dismiss ->
             if (area != null) {
-                AnimatedIconButton(
-                    onClick = { showEditAreaDialog = true }
-                ) {
-                    Icon(TaskMasterIcons.Edit, contentDescription = "Customize area")
-                }
-                AnimatedIconButton(
-                    onClick = { showDeleteAreaDialog = true }
-                ) {
-                    Icon(TaskMasterIcons.Delete, contentDescription = "Delete area")
-                }
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                )
+                TaskMasterMenuItem(
+                    text = "Customize Area",
+                    icon = TaskMasterIcons.Edit,
+                    iconTint = MaterialTheme.colorScheme.secondary,
+                    onClick = {
+                        dismiss()
+                        showEditAreaDialog = true
+                    }
+                )
+                TaskMasterMenuItem(
+                    text = "Delete Area",
+                    icon = TaskMasterIcons.Delete,
+                    iconTint = PriorityHighColor,
+                    textColor = PriorityHighColor,
+                    onClick = {
+                        dismiss()
+                        showDeleteAreaDialog = true
+                    }
+                )
             }
         },
         headerContent = {
@@ -187,6 +260,7 @@ fun AreaScreen(
             var projectDragOffsetY by remember { mutableFloatStateOf(0f) }
             val projectRects = remember { mutableStateMapOf<Long, Rect>() }
             val haptic = LocalHapticFeedback.current
+            val feedbackManager = LocalFeedbackManager.current
             val handleZonePx = with(LocalDensity.current) { 52.dp.toPx() }
 
             LaunchedEffect(areaProjects) {
@@ -229,7 +303,7 @@ fun AreaScreen(
                                 )
                             },
                             onDragStart = { id, _ ->
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                feedbackManager.playCue(SoundCue.DRAG_PICKUP)
                                 draggedProjectId = id
                                 projectDragOffsetY = 0f
                             },
@@ -392,11 +466,13 @@ fun ProjectScreen(
     viewModel: TaskViewModel = hiltViewModel()
 ) {
     val areas by viewModel.areas.collectAsStateWithLifecycle()
-    val projects by viewModel.projects.collectAsStateWithLifecycle()
+    val allProjects by viewModel.projects.collectAsStateWithLifecycle()
+    val activeProjects by viewModel.activeProjects.collectAsStateWithLifecycle()
     val allTasks by viewModel.tasks.collectAsStateWithLifecycle()
     val headings by viewModel.headingsForProject(projectId).collectAsStateWithLifecycle(initialValue = emptyList())
 
-    val project = projects.find { it.id == projectId }
+    val project = allProjects.find { it.id == projectId }
+    val isProjectCompleted = project?.status == TaskStatus.COMPLETED
     val projectTasks = remember(allTasks, projectId) {
         allTasks.filter { it.projectId == projectId }
     }
@@ -446,11 +522,16 @@ fun ProjectScreen(
         titleIconTint = project?.resolvedColor() ?: Things3Blue,
         tasks = projectTasks,
         areas = areas,
-        projects = projects,
+        projects = activeProjects,
         headingsProvider = viewModel::headingsForProject,
         onCreateArea = { title, cb -> viewModel.addArea(title, onCreated = cb) },
         onCreateProject = { title, areaId, cb -> viewModel.addProject(title, areaId, onCreated = cb) },
         onReorderTasks = viewModel::reorderTasks,
+        onBulkMoveToToday = viewModel::bulkMoveToToday,
+        onBulkAssignAreaProject = viewModel::bulkAssignAreaProject,
+        onBulkSetPriority = viewModel::bulkSetPriority,
+        onBulkDelete = viewModel::bulkDeleteTasks,
+        allowAdd = !isProjectCompleted,
         defaultBucket = ScheduleBucket.ANYTIME,
         defaultAreaId = project?.areaId,
         defaultProjectId = projectId,
@@ -463,38 +544,93 @@ fun ProjectScreen(
         onSetPriority = viewModel::setPriority,
         onStartTaskFocus = onStartTaskFocus,
         onOpenFocusTimer = onOpenFocusTimer,
-        extraTopBarActions = {
+        extraOverflowMenuItems = { dismiss ->
             if (project != null) {
-                AnimatedIconButton(
-                    onClick = { showEditProjectDialog = true }
-                ) {
-                    Icon(TaskMasterIcons.Edit, contentDescription = "Customize project")
-                }
-                AnimatedIconButton(
+                val isCompleted = project.status == TaskStatus.COMPLETED
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                )
+                TaskMasterMenuItem(
+                    text = "Customize Project",
+                    icon = TaskMasterIcons.Edit,
+                    iconTint = MaterialTheme.colorScheme.secondary,
                     onClick = {
+                        dismiss()
+                        showEditProjectDialog = true
+                    }
+                )
+                TaskMasterMenuItem(
+                    text = if (isCompleted) "Reopen Project" else "Complete Project",
+                    icon = TaskMasterIcons.CheckCircle,
+                    iconTint = Things3LogbookGreen,
+                    onClick = {
+                        dismiss()
                         lastFlushedNotes = projectNotes
                         viewModel.toggleProjectComplete(project.copy(notes = projectNotes))
                     }
-                ) {
-                    Icon(
-                        imageVector = TaskMasterIcons.CheckCircle,
-                        contentDescription = "Complete project",
-                        tint = if (project.status == TaskStatus.COMPLETED) Things3LogbookGreen else MaterialTheme.colorScheme.secondary
-                    )
-                }
-                AnimatedIconButton(
-                    onClick = { showDeleteProjectDialog = true }
-                ) {
-                    Icon(TaskMasterIcons.Delete, contentDescription = "Delete project")
-                }
+                )
+                TaskMasterMenuItem(
+                    text = "Delete Project",
+                    icon = TaskMasterIcons.Delete,
+                    iconTint = PriorityHighColor,
+                    textColor = PriorityHighColor,
+                    onClick = {
+                        dismiss()
+                        showDeleteProjectDialog = true
+                    }
+                )
             }
         },
         headerContent = {
             if (project != null) {
+                val isEInk = LocalIsEInkTheme.current
+                val doneAccent = if (isEInk) MaterialTheme.colorScheme.primary else Things3LogbookGreen
                 Column(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(bottom = 8.dp)
                 ) {
+                    AnimatedVisibility(
+                        visible = isProjectCompleted,
+                        enter = expandVertically(TaskMasterMotion.emphasizedTween(220)) + fadeIn(),
+                        exit = shrinkVertically(TaskMasterMotion.emphasizedTween(160)) + fadeOut()
+                    ) {
+                        Surface(
+                            color = if (isEInk) MaterialTheme.colorScheme.surface else doneAccent.copy(alpha = 0.11f),
+                            shape = RoundedCornerShape(14.dp),
+                            border = if (isEInk) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                            ) {
+                                Icon(
+                                    imageVector = TaskMasterIcons.CheckCircle,
+                                    contentDescription = null,
+                                    tint = doneAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Project completed · archived in Logbook",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = {
+                                        lastFlushedNotes = projectNotes
+                                        viewModel.toggleProjectComplete(project.copy(notes = projectNotes))
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                                ) {
+                                    Text("Reopen", fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth()
@@ -507,10 +643,12 @@ fun ProjectScreen(
                             color = MaterialTheme.colorScheme.secondary,
                             modifier = Modifier.weight(1f)
                         )
-                        TextButton(onClick = { showCreateHeadingDialog = true }) {
-                            Icon(TaskMasterIcons.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Heading")
+                        if (!isProjectCompleted) {
+                            TextButton(onClick = { showCreateHeadingDialog = true }) {
+                                Icon(TaskMasterIcons.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Heading")
+                            }
                         }
                     }
                     OutlinedTextField(
@@ -634,6 +772,91 @@ fun ProjectScreen(
                 onNavigateInbox()
             }
         )
+    }
+}
+
+@Composable
+private fun CompletedProjectCard(
+    project: Project,
+    taskCount: Int,
+    onOpen: () -> Unit,
+    onReopen: () -> Unit
+) {
+    val isEInk = LocalIsEInkTheme.current
+    val accent = if (isEInk) MaterialTheme.colorScheme.primary else Things3LogbookGreen
+    val reopenTint = if (isEInk) MaterialTheme.colorScheme.primary else Things3Blue
+
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(14.dp),
+        shadowElevation = if (isEInk) 0.dp else 1.5.dp,
+        border = if (isEInk) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onOpen)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.14f))
+            ) {
+                Icon(
+                    imageVector = TaskMasterIcons.CheckCircle,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (!project.iconName.isNullOrBlank()) "${project.iconName} ${project.title}" else project.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    textDecoration = TextDecoration.LineThrough,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (taskCount > 0) {
+                    Text(
+                        text = "$taskCount ${if (taskCount == 1) "to-do" else "to-dos"}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(reopenTint.copy(alpha = 0.11f))
+                    .clickable(onClick = onReopen)
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+                Icon(
+                    imageVector = TaskMasterIcons.Restore,
+                    contentDescription = "Reopen project",
+                    tint = reopenTint,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = "Reopen",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = reopenTint
+                )
+            }
+        }
     }
 }
 

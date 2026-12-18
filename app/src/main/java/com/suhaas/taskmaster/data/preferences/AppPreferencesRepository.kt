@@ -4,6 +4,7 @@ import android.content.Context
 import android.text.format.DateFormat
 import com.suhaas.taskmaster.domain.model.AppPreferences
 import com.suhaas.taskmaster.domain.model.AppThemeMode
+import com.suhaas.taskmaster.domain.model.CompletionSoundStyle
 import com.suhaas.taskmaster.domain.model.DefaultStartScreen
 import com.suhaas.taskmaster.domain.model.StartOfWeekPreference
 import com.suhaas.taskmaster.domain.model.TimeFormatPreference
@@ -46,7 +47,11 @@ class AppPreferencesRepository @Inject constructor(
             nlpEnabledByDefault = prefs.getBoolean(KEY_NLP_DEFAULT, true),
             confirmBeforeDelete = prefs.getBoolean(KEY_CONFIRM_DELETE, false),
             defaultPomodoroMinutes = prefs.getInt(KEY_POMODORO_MINUTES, 25).coerceIn(5, 120),
-            compactTaskRows = prefs.getBoolean(KEY_COMPACT_ROWS, false)
+            compactTaskRows = prefs.getBoolean(KEY_COMPACT_ROWS, false),
+            completionSoundStyle = prefs.getString(KEY_COMPLETION_SOUND, null)
+                ?.let { runCatching { CompletionSoundStyle.valueOf(it) }.getOrNull() }
+                ?: CompletionSoundStyle.BUBBLE_POP,
+            hapticsEnabled = prefs.getBoolean(KEY_HAPTICS_ENABLED, true)
         )
     }
 
@@ -65,6 +70,8 @@ class AppPreferencesRepository @Inject constructor(
             .putBoolean(KEY_CONFIRM_DELETE, next.confirmBeforeDelete)
             .putInt(KEY_POMODORO_MINUTES, next.defaultPomodoroMinutes)
             .putBoolean(KEY_COMPACT_ROWS, next.compactTaskRows)
+            .putString(KEY_COMPLETION_SOUND, next.completionSoundStyle.name)
+            .putBoolean(KEY_HAPTICS_ENABLED, next.hapticsEnabled)
             .apply()
         syncGlobalTimeFormat(next.timeFormat)
         _preferences.value = next
@@ -91,5 +98,7 @@ class AppPreferencesRepository @Inject constructor(
         private const val KEY_CONFIRM_DELETE = "confirm_before_delete"
         private const val KEY_POMODORO_MINUTES = "default_pomodoro_minutes"
         private const val KEY_COMPACT_ROWS = "compact_task_rows"
+        private const val KEY_COMPLETION_SOUND = "completion_sound_style"
+        private const val KEY_HAPTICS_ENABLED = "haptics_enabled"
     }
 }

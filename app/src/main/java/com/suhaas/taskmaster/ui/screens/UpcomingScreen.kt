@@ -27,7 +27,7 @@ fun UpcomingScreen(
 ) {
     val tasks by viewModel.upcomingTasks.collectAsStateWithLifecycle()
     val areas by viewModel.areas.collectAsStateWithLifecycle()
-    val projects by viewModel.projects.collectAsStateWithLifecycle()
+    val projects by viewModel.activeProjects.collectAsStateWithLifecycle()
 
     TaskListScreen(
         title = "Upcoming",
@@ -40,6 +40,10 @@ fun UpcomingScreen(
         onCreateArea = { title, cb -> viewModel.addArea(title, onCreated = cb) },
         onCreateProject = { title, areaId, cb -> viewModel.addProject(title, areaId, onCreated = cb) },
         defaultBucket = ScheduleBucket.SCHEDULED,
+        onBulkMoveToToday = viewModel::bulkMoveToToday,
+        onBulkAssignAreaProject = viewModel::bulkAssignAreaProject,
+        onBulkSetPriority = viewModel::bulkSetPriority,
+        onBulkDelete = viewModel::bulkDeleteTasks,
         onMenuClick = onMenuClick,
         onTaskClick = onOpenTask,
         onToggleComplete = viewModel::toggleComplete,
