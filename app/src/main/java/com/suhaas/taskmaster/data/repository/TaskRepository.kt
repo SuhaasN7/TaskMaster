@@ -106,7 +106,10 @@ class TaskRepository @Inject constructor(
         notes: String = "",
         scheduleBucket: ScheduleBucket? = null,
         scheduledTimeMinutes: Int? = null,
+        endDateEpochDay: Long? = null,
+        endTimeMinutes: Int? = null,
         deadlineEpochDay: Long? = null,
+        deadlineTimeMinutes: Int? = null,
         areaId: Long? = null,
         projectId: Long? = null,
         headingId: Long? = null,
@@ -127,7 +130,10 @@ class TaskRepository @Inject constructor(
                 scheduleBucket = resolvedBucket,
                 scheduledDateEpochDay = scheduledEpochDay,
                 scheduledTimeMinutes = scheduledTimeMinutes,
+                endDateEpochDay = endDateEpochDay,
+                endTimeMinutes = endTimeMinutes,
                 deadlineEpochDay = deadlineEpochDay,
+                deadlineTimeMinutes = deadlineTimeMinutes,
                 areaId = areaId,
                 projectId = projectId,
                 headingId = headingId,
@@ -161,7 +167,10 @@ class TaskRepository @Inject constructor(
                     scheduleBucket = resolvedBucket,
                     scheduledDateEpochDay = draft.scheduledDateEpochDay,
                     scheduledTimeMinutes = draft.scheduledTimeMinutes,
+                    endDateEpochDay = draft.endDateEpochDay,
+                    endTimeMinutes = draft.endTimeMinutes,
                     deadlineEpochDay = draft.deadlineEpochDay,
+                    deadlineTimeMinutes = draft.deadlineTimeMinutes,
                     areaId = draft.areaId,
                     projectId = draft.projectId,
                     headingId = draft.headingId,
@@ -276,6 +285,12 @@ class TaskRepository @Inject constructor(
         } else {
             ScheduleBucket.SCHEDULED
         }
+        val nextEndDateEpochDay = if (task.endDateEpochDay != null && task.scheduledDateEpochDay != null) {
+            val spanDays = task.endDateEpochDay - task.scheduledDateEpochDay
+            nextEpochDay + spanDays
+        } else {
+            null
+        }
         val nextDeadlineEpochDay = if (task.deadlineEpochDay != null && task.scheduledDateEpochDay != null) {
             val deltaDays = task.deadlineEpochDay - task.scheduledDateEpochDay
             nextEpochDay + deltaDays
@@ -289,7 +304,10 @@ class TaskRepository @Inject constructor(
                 status = TaskStatus.OPEN,
                 scheduleBucket = nextBucket,
                 scheduledDateEpochDay = nextEpochDay,
+                endDateEpochDay = nextEndDateEpochDay,
+                endTimeMinutes = if (nextEndDateEpochDay != null || task.endTimeMinutes != null) task.endTimeMinutes else null,
                 deadlineEpochDay = nextDeadlineEpochDay,
+                deadlineTimeMinutes = if (nextDeadlineEpochDay != null) task.deadlineTimeMinutes else null,
                 parentTemplateId = templateId,
                 completedAt = null,
                 createdAt = nowMillis,
@@ -411,6 +429,46 @@ class TaskRepository @Inject constructor(
 
     suspend fun deleteSubtask(subtask: Subtask) = subtaskDao.deleteSubtask(subtask.toEntity())
 
+    suspend fun reorderTasks(orderedTasks: List<Task>) = transactionRunner.runInTransaction {
+        val now = System.currentTimeMillis()
+        orderedTasks.forEachIndexed { idx, task ->
+            val targetOrder = (idx + 1) * 10
+            if (task.sortOrder != targetOrder) {
+                taskDao.updateTask(task.copy(sortOrder = targetOrder, updatedAt = now).toEntity())
+            }
+        }
+    }
+
+    suspend fun reorderSubtasks(orderedSubtasks: List<Subtask>) = transactionRunner.runInTransaction {
+        orderedSubtasks.forEachIndexed { idx, subtask ->
+            val targetOrder = (idx + 1) * 10
+            if (subtask.sortOrder != targetOrder) {
+                subtaskDao.updateSubtask(subtask.copy(sortOrder = targetOrder).toEntity())
+            }
+        }
+    }
+
+    suspend fun reorderProjects(orderedProjects: List<Project>) = transactionRunner.runInTransaction {
+        val now = System.currentTimeMillis()
+        orderedProjects.forEachIndexed { idx, project ->
+            val targetOrder = (idx + 1) * 10
+            if (project.sortOrder != targetOrder) {
+                projectDao.updateProject(project.copy(sortOrder = targetOrder, updatedAt = now).toEntity())
+            }
+        }
+    }
+
+    suspend fun moveProjectToArea(project: Project, targetAreaId: Long?, targetSortOrder: Int? = null) {
+        val now = System.currentTimeMillis()
+        projectDao.updateProject(
+            project.copy(
+                areaId = targetAreaId,
+                sortOrder = targetSortOrder ?: project.sortOrder,
+                updatedAt = now
+            ).toEntity()
+        )
+    }
+
     // --- Reminders ---
 
     fun getRemindersForTask(taskId: Long): Flow<List<Reminder>> =
@@ -421,6 +479,17 @@ class TaskRepository @Inject constructor(
 
     suspend fun markReminderTriggered(reminderId: Long) =
         reminderDao.markTriggered(reminderId)
+
+    suspend fun snoozeReminder(reminderId: Long, newTriggerAtMillis: Long): Reminder? {
+        val existing = reminderDao.getReminderById(reminderId) ?: return null
+        val updated = existing.copy(
+            triggerAtMillis = newTriggerAtMillis,
+            isEnabled = true,
+            isTriggered = false
+        )
+        reminderDao.updateReminder(updated)
+        return updated.toDomain()
+    }
 
     suspend fun getActiveFutureRemindersWithTasks(nowMillis: Long): List<Pair<Reminder, Task>> {
         val activeReminders = reminderDao.getActiveFutureReminders(nowMillis)
@@ -480,6 +549,9 @@ class TaskRepository @Inject constructor(
         ).toEntity()
     )
 
+    fun getSessionsInRange(startMillis: Long, endMillis: Long): Flow<List<TimeSession>> =
+        timeSessionDao.getSessionsInRange(startMillis, endMillis).map { list -> list.map { it.toDomain() } }
+
     suspend fun updateTimeSession(session: TimeSession) =
         timeSessionDao.updateSession(session.toEntity())
 
@@ -501,8 +573,9 @@ class TaskRepository @Inject constructor(
 
     companion object {
         val TASK_COMPARATOR: Comparator<Task> = compareBy<Task> { it.isCompleted }
+            .thenBy { if (it.sortOrder > 0) 0 else 1 }
+            .thenBy { if (it.sortOrder > 0) it.sortOrder else 0 }
             .thenByDescending { it.priority.level }
-            .thenBy { it.sortOrder }
             .thenByDescending { it.createdAt }
     }
 }

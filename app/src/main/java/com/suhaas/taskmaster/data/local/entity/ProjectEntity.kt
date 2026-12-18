@@ -33,6 +33,8 @@ data class ProjectEntity(
     val scheduledDateEpochDay: Long? = null,
     val deadlineEpochDay: Long? = null,
     val status: TaskStatus = TaskStatus.OPEN,
+    val colorHex: Long? = null,
+    val iconName: String? = null,
     val completedAt: Long? = null,
     val sortOrder: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),

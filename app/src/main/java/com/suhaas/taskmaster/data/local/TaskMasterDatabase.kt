@@ -3,9 +3,12 @@ package com.suhaas.taskmaster.data.local
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.suhaas.taskmaster.data.local.converter.TaskMasterConverters
 import com.suhaas.taskmaster.data.local.dao.AreaDao
 import com.suhaas.taskmaster.data.local.dao.AttachmentDao
+import com.suhaas.taskmaster.data.local.dao.BackupDao
 import com.suhaas.taskmaster.data.local.dao.ProjectDao
 import com.suhaas.taskmaster.data.local.dao.ReminderDao
 import com.suhaas.taskmaster.data.local.dao.SubtaskDao
@@ -31,7 +34,7 @@ import com.suhaas.taskmaster.data.local.entity.TimeSessionEntity
         AttachmentEntity::class,
         TimeSessionEntity::class
     ],
-    version = 3,
+    version = 6,
     exportSchema = true
 )
 @TypeConverters(TaskMasterConverters::class)
@@ -43,4 +46,27 @@ abstract class TaskMasterDatabase : RoomDatabase() {
     abstract fun reminderDao(): ReminderDao
     abstract fun attachmentDao(): AttachmentDao
     abstract fun timeSessionDao(): TimeSessionDao
+    abstract fun backupDao(): BackupDao
+
+    companion object {
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tasks ADD COLUMN deadlineTimeMinutes INTEGER DEFAULT NULL")
+            }
+        }
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tasks ADD COLUMN endDateEpochDay INTEGER DEFAULT NULL")
+                db.execSQL("ALTER TABLE tasks ADD COLUMN endTimeMinutes INTEGER DEFAULT NULL")
+            }
+        }
+
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE projects ADD COLUMN colorHex INTEGER DEFAULT NULL")
+                db.execSQL("ALTER TABLE projects ADD COLUMN iconName TEXT DEFAULT NULL")
+            }
+        }
+    }
 }

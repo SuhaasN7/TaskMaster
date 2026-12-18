@@ -1,7 +1,6 @@
 package com.suhaas.taskmaster.ui.screens
 
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.items
 import com.suhaas.taskmaster.ui.icons.TaskMasterIcons
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -14,9 +13,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.suhaas.taskmaster.domain.model.ScheduleBucket
 import com.suhaas.taskmaster.domain.model.Task
-import com.suhaas.taskmaster.ui.components.SwipeableTaskRow
+import com.suhaas.taskmaster.ui.components.TaskListSection
 import com.suhaas.taskmaster.ui.theme.PriorityHighColor
-import com.suhaas.taskmaster.ui.theme.TaskMasterMotion
 import java.time.LocalDate
 
 @Composable
@@ -39,6 +37,8 @@ fun UpcomingScreen(
         areas = areas,
         projects = projects,
         headingsProvider = viewModel::headingsForProject,
+        onCreateArea = { title, cb -> viewModel.addArea(title, onCreated = cb) },
+        onCreateProject = { title, areaId, cb -> viewModel.addProject(title, areaId, onCreated = cb) },
         defaultBucket = ScheduleBucket.SCHEDULED,
         onMenuClick = onMenuClick,
         onTaskClick = onOpenTask,
@@ -56,41 +56,27 @@ fun UpcomingScreen(
                 )
             )
         },
-        customListContent = { filteredTasks ->
+        sectionsProvider = { filteredTasks ->
             val grouped = filteredTasks.groupBy { it.scheduledDateEpochDay }
-            grouped.forEach { (epochDay, dayTasks) ->
-                if (epochDay != null) {
-                    item(key = "upcoming_day_$epochDay", contentType = "header") {
-                        Text(
-                            text = formatUpcomingHeader(epochDay),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .animateItem()
-                                .padding(top = 14.dp, bottom = 4.dp, start = 4.dp)
-                        )
+            grouped.map { (epochDay, dayTasks) ->
+                TaskListSection(
+                    id = "upcoming_day_${epochDay ?: "none"}",
+                    tasks = dayTasks,
+                    onReorderSection = viewModel::reorderTasks,
+                    header = if (epochDay != null) {
+                        {
+                            Text(
+                                text = formatUpcomingHeader(epochDay),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(top = 14.dp, bottom = 4.dp, start = 4.dp)
+                            )
+                        }
+                    } else {
+                        null
                     }
-                }
-                items(
-                    items = dayTasks,
-                    key = { it.id },
-                    contentType = { "task" }
-                ) { task ->
-                    SwipeableTaskRow(
-                        task = task,
-                        onTaskClick = { onOpenTask(task) },
-                        onToggleComplete = { viewModel.toggleComplete(task) },
-                        onSelectPriority = { priority -> viewModel.setPriority(task, priority) },
-                        onStartFocus = { onStartTaskFocus(task) },
-                        onDelete = { viewModel.deleteTask(task) },
-                        modifier = Modifier.animateItem(
-                            fadeInSpec = TaskMasterMotion.emphasizedTween(220),
-                            placementSpec = TaskMasterMotion.ItemPlacementSpring,
-                            fadeOutSpec = TaskMasterMotion.emphasizedTween(180)
-                        )
-                    )
-                }
+                )
             }
         }
     )

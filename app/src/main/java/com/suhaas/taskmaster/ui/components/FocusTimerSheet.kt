@@ -33,8 +33,11 @@ import com.suhaas.taskmaster.domain.model.Task
 import com.suhaas.taskmaster.domain.model.TimeSession
 import com.suhaas.taskmaster.domain.model.TimeSessionStatus
 import com.suhaas.taskmaster.domain.model.TimeTrackingMode
+import com.suhaas.taskmaster.ui.screens.DailyFocusStats
 import com.suhaas.taskmaster.ui.screens.TaskViewModel
+import com.suhaas.taskmaster.ui.screens.formatCompactDuration
 import com.suhaas.taskmaster.ui.screens.formatDurationTimer
+import com.suhaas.taskmaster.ui.theme.LocalAppPreferences
 import com.suhaas.taskmaster.ui.theme.TaskMasterMotion
 import com.suhaas.taskmaster.ui.theme.Things3AnytimeTeal
 import com.suhaas.taskmaster.ui.theme.Things3Blue
@@ -142,6 +145,7 @@ fun FocusTimerSheet(
     activeSession: TimeSession?,
     elapsedSeconds: Int,
     linkedTask: Task?,
+    dailyStats: DailyFocusStats = DailyFocusStats(),
     onStart: (TimeTrackingMode, PomodoroPhase, Int?) -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
@@ -156,9 +160,11 @@ fun FocusTimerSheet(
         mutableStateOf(activeSession?.phase ?: PomodoroPhase.FOCUS)
     }
 
+    val appPrefs = LocalAppPreferences.current
+    val defaultFocusSeconds = appPrefs.defaultPomodoroMinutes * 60
     val targetSeconds = activeSession?.targetDurationSeconds
         ?: if (selectedMode == TimeTrackingMode.POMODORO) {
-            TaskViewModel.phaseDefaultSeconds(selectedPhase)
+            if (selectedPhase == PomodoroPhase.FOCUS) defaultFocusSeconds else TaskViewModel.phaseDefaultSeconds(selectedPhase)
         } else {
             null
         }
@@ -211,6 +217,24 @@ fun FocusTimerSheet(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            Spacer(Modifier.height(6.dp))
+            val focusText = if (dailyStats.focusedSecondsToday > 0) {
+                formatCompactDuration(dailyStats.focusedSecondsToday)
+            } else {
+                "0m"
+            }
+            val streakPart = if (dailyStats.currentStreakDays > 0) " · 🔥 ${dailyStats.currentStreakDays}d" else ""
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                shape = CircleShape
+            ) {
+                Text(
+                    text = "Today: ${dailyStats.completedToday} done · $focusText focused$streakPart",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                )
+            }
             Spacer(Modifier.height(12.dp))
 
             SingleChoiceSegmentedButtonRow {
@@ -244,7 +268,7 @@ fun FocusTimerSheet(
                     modifier = Modifier.padding(top = 12.dp)
                 ) {
                     listOf(
-                        PomodoroPhase.FOCUS to "Focus 25m",
+                        PomodoroPhase.FOCUS to "Focus ${appPrefs.defaultPomodoroMinutes}m",
                         PomodoroPhase.SHORT_BREAK to "Short 5m",
                         PomodoroPhase.LONG_BREAK to "Long 15m"
                     ).forEach { (phase, label) ->
@@ -256,7 +280,7 @@ fun FocusTimerSheet(
                                     onStart(
                                         TimeTrackingMode.POMODORO,
                                         phase,
-                                        TaskViewModel.phaseDefaultSeconds(phase)
+                                        if (phase == PomodoroPhase.FOCUS) defaultFocusSeconds else TaskViewModel.phaseDefaultSeconds(phase)
                                     )
                                 }
                             },

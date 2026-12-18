@@ -68,10 +68,6 @@ class TaskNaturalLanguageParserTest {
         assertEquals(ScheduleBucket.SOMEDAY, someday.scheduleBucket)
         assertNull(someday.scheduledDateEpochDay)
 
-        val anytime = TaskNaturalLanguageParser.parse("Clean desk anytime", today = fixedToday)
-        assertEquals("Clean desk", anytime.cleanTitle)
-        assertEquals(ScheduleBucket.ANYTIME, anytime.scheduleBucket)
-
         val inbox = TaskNaturalLanguageParser.parse("Random idea inbox", today = fixedToday)
         assertEquals("Random idea", inbox.cleanTitle)
         assertEquals(ScheduleBucket.INBOX, inbox.scheduleBucket)

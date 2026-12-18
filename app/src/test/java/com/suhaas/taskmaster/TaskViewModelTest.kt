@@ -335,7 +335,10 @@ class TaskViewModelTest {
                     scheduleBucket = ScheduleBucket.TODAY,
                     scheduledDateEpochDay = LocalDate.of(2026, 12, 18).toEpochDay(),
                     scheduledTimeMinutes = 10 * 60 + 30,
+                    endDateEpochDay = LocalDate.of(2026, 12, 19).toEpochDay(),
+                    endTimeMinutes = 16 * 60,
                     deadlineEpochDay = LocalDate.of(2026, 12, 20).toEpochDay(),
+                    deadlineTimeMinutes = 17 * 60 + 45,
                     recurrenceRule = RecurrenceRule(
                         mode = RecurrenceMode.FIXED_SCHEDULE,
                         frequency = RecurrenceFrequency.WEEKLY,
@@ -361,7 +364,10 @@ class TaskViewModelTest {
             assertEquals("Ship composer", created.title)
             assertEquals(Priority.HIGH, created.priority)
             assertEquals(10 * 60 + 30, created.scheduledTimeMinutes)
+            assertEquals(LocalDate.of(2026, 12, 19).toEpochDay(), created.endDateEpochDay)
+            assertEquals(16 * 60, created.endTimeMinutes)
             assertEquals(LocalDate.of(2026, 12, 20).toEpochDay(), created.deadlineEpochDay)
+            assertEquals(17 * 60 + 45, created.deadlineTimeMinutes)
             assertTrue(created.recurrenceRule.isRecurring)
 
             val savedSubtasks = subtaskDao.getSubtasksForTaskOnce(created.id)

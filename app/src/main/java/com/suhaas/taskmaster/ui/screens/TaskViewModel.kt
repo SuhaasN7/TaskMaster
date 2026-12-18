@@ -42,6 +42,13 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import javax.inject.Inject
 
+data class DailyFocusStats(
+    val completedToday: Int = 0,
+    val focusedSecondsToday: Int = 0,
+    val currentStreakDays: Int = 0,
+    val totalCompleted: Int = 0
+)
+
 @HiltViewModel
 class TaskViewModel @Inject constructor(
     private val repository: TaskRepository,
@@ -99,14 +106,6 @@ class TaskViewModel @Inject constructor(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val anytimeTasks: StateFlow<List<Task>> = tasks
-        .map { list ->
-            list.filter {
-                it.status == TaskStatus.OPEN && it.scheduleBucket == ScheduleBucket.ANYTIME
-            }
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
     val somedayTasks: StateFlow<List<Task>> = tasks
         .map { list ->
             list.filter {
@@ -131,6 +130,42 @@ class TaskViewModel @Inject constructor(
 
     val activeTimeSession: StateFlow<TimeSession?> = repository.getActiveTimeSession()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val dailyFocusStats: StateFlow<DailyFocusStats> = combine(
+        tasks,
+        currentEpochDay,
+        repository.getSessionsInRange(0L, Long.MAX_VALUE)
+    ) { allTasks, todayDay, allSessions ->
+        val zone = clockProvider.zoneId()
+        val completedTasks = allTasks.filter { it.status == TaskStatus.COMPLETED }
+        val completedDays = completedTasks.mapNotNull { t ->
+            t.completedAt?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toEpochDay() }
+        }.toSet()
+        val completedToday = completedTasks.count { t ->
+            val ts = t.completedAt ?: return@count false
+            Instant.ofEpochMilli(ts).atZone(zone).toLocalDate().toEpochDay() == todayDay
+        }
+        val focusedSecondsToday = allSessions
+            .filter { session ->
+                (session.phase == PomodoroPhase.FOCUS || session.phase == PomodoroPhase.FREE_TRACK) &&
+                    Instant.ofEpochMilli(session.startedAtMillis).atZone(zone).toLocalDate().toEpochDay() == todayDay
+            }
+            .sumOf { it.elapsedSeconds }
+
+        var streak = 0
+        var cursor = if (todayDay in completedDays) todayDay else todayDay - 1
+        while (cursor in completedDays) {
+            streak++
+            cursor--
+        }
+
+        DailyFocusStats(
+            completedToday = completedToday,
+            focusedSecondsToday = focusedSecondsToday,
+            currentStreakDays = streak,
+            totalCompleted = completedTasks.size
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DailyFocusStats())
 
     private val _timerElapsedSeconds = MutableStateFlow(0)
     val timerElapsedSeconds: StateFlow<Int> = _timerElapsedSeconds.asStateFlow()
@@ -240,7 +275,10 @@ class TaskViewModel @Inject constructor(
         notes: String = "",
         scheduleBucket: ScheduleBucket? = null,
         scheduledTimeMinutes: Int? = null,
+        endDateEpochDay: Long? = null,
+        endTimeMinutes: Int? = null,
         deadlineEpochDay: Long? = null,
+        deadlineTimeMinutes: Int? = null,
         areaId: Long? = null,
         projectId: Long? = null,
         headingId: Long? = null,
@@ -256,7 +294,10 @@ class TaskViewModel @Inject constructor(
                 notes = notes,
                 scheduleBucket = scheduleBucket,
                 scheduledTimeMinutes = scheduledTimeMinutes,
+                endDateEpochDay = endDateEpochDay,
+                endTimeMinutes = endTimeMinutes,
                 deadlineEpochDay = deadlineEpochDay,
+                deadlineTimeMinutes = deadlineTimeMinutes,
                 areaId = areaId,
                 projectId = projectId,
                 headingId = headingId,
@@ -349,10 +390,22 @@ class TaskViewModel @Inject constructor(
     fun headingsForProject(projectId: Long): Flow<List<ProjectHeading>> =
         repository.getHeadingsForProject(projectId)
 
-    fun addArea(title: String, colorHex: Long? = null) {
+    fun addArea(
+        title: String,
+        colorHex: Long? = null,
+        iconName: String? = null,
+        onCreated: (Long) -> Unit = {}
+    ) {
         if (title.isBlank()) return
         viewModelScope.launch {
-            repository.addArea(Area(title = title.trim(), colorHex = colorHex))
+            val id = repository.addArea(
+                Area(
+                    title = title.trim(),
+                    colorHex = colorHex,
+                    iconName = iconName
+                )
+            )
+            onCreated(id)
         }
     }
 
@@ -364,17 +417,43 @@ class TaskViewModel @Inject constructor(
         viewModelScope.launch { repository.deleteArea(area) }
     }
 
-    fun addProject(title: String, areaId: Long? = null, notes: String = "") {
+    fun addProject(
+        title: String,
+        areaId: Long? = null,
+        notes: String = "",
+        colorHex: Long? = null,
+        iconName: String? = null,
+        onCreated: (Long) -> Unit = {}
+    ) {
         if (title.isBlank()) return
         viewModelScope.launch {
-            repository.addProject(
+            val id = repository.addProject(
                 Project(
                     title = title.trim(),
                     areaId = areaId,
-                    notes = notes
+                    notes = notes,
+                    colorHex = colorHex,
+                    iconName = iconName
                 )
             )
+            onCreated(id)
         }
+    }
+
+    fun reorderTasks(orderedTasks: List<Task>) {
+        viewModelScope.launch { repository.reorderTasks(orderedTasks) }
+    }
+
+    fun reorderSubtasks(orderedSubtasks: List<Subtask>) {
+        viewModelScope.launch { repository.reorderSubtasks(orderedSubtasks) }
+    }
+
+    fun reorderProjects(orderedProjects: List<Project>) {
+        viewModelScope.launch { repository.reorderProjects(orderedProjects) }
+    }
+
+    fun moveProjectToArea(project: Project, targetAreaId: Long?) {
+        viewModelScope.launch { repository.moveProjectToArea(project, targetAreaId) }
     }
 
     fun updateProject(project: Project) {

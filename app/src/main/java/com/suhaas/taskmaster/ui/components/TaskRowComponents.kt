@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,9 +12,11 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.suhaas.taskmaster.ui.icons.TaskMasterIcons
@@ -35,6 +38,8 @@ import com.suhaas.taskmaster.domain.model.TaskStatus
 import com.suhaas.taskmaster.ui.screens.formatCompactDuration
 import com.suhaas.taskmaster.ui.screens.formatEpochDay
 import com.suhaas.taskmaster.ui.screens.formatTimeMinutes
+import com.suhaas.taskmaster.ui.theme.LocalAppPreferences
+import com.suhaas.taskmaster.ui.theme.LocalIsEInkTheme
 import com.suhaas.taskmaster.ui.theme.PriorityHighColor
 import com.suhaas.taskmaster.ui.theme.PriorityLowColor
 import com.suhaas.taskmaster.ui.theme.PriorityMediumColor
@@ -45,17 +50,29 @@ import com.suhaas.taskmaster.ui.theme.Things3DeadlineRed
 import com.suhaas.taskmaster.ui.theme.Things3EveningIndigo
 import com.suhaas.taskmaster.ui.theme.Things3SomedayAmber
 import com.suhaas.taskmaster.ui.theme.Things3TodayYellow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 fun Priority.flagIcon(): ImageVector =
     if (this == Priority.NONE) TaskMasterIcons.FlagOutlined else TaskMasterIcons.Flag
 
 @Composable
-fun Priority.displayColor(): Color = when (this) {
-    Priority.HIGH -> PriorityHighColor
-    Priority.MEDIUM -> PriorityMediumColor
-    Priority.LOW -> PriorityLowColor
-    Priority.NONE -> MaterialTheme.colorScheme.secondary
+fun Priority.displayColor(): Color {
+    if (LocalIsEInkTheme.current) {
+        return when (this) {
+            Priority.HIGH -> Color.Black
+            Priority.MEDIUM -> Color(0xFF2B2B2B)
+            Priority.LOW -> Color(0xFF555555)
+            Priority.NONE -> MaterialTheme.colorScheme.secondary
+        }
+    }
+    return when (this) {
+        Priority.HIGH -> PriorityHighColor
+        Priority.MEDIUM -> PriorityMediumColor
+        Priority.LOW -> PriorityLowColor
+        Priority.NONE -> MaterialTheme.colorScheme.secondary
+    }
 }
 
 fun ScheduleBucket.displayLabel(): String = when (this) {
@@ -63,18 +80,23 @@ fun ScheduleBucket.displayLabel(): String = when (this) {
     ScheduleBucket.TODAY -> "Today"
     ScheduleBucket.EVENING -> "This Evening"
     ScheduleBucket.SCHEDULED -> "Scheduled"
-    ScheduleBucket.ANYTIME -> "Anytime"
+    ScheduleBucket.ANYTIME -> "No date"
     ScheduleBucket.SOMEDAY -> "Someday"
 }
 
 @Composable
-fun ScheduleBucket.accentColor(): Color = when (this) {
-    ScheduleBucket.INBOX -> Things3Blue
-    ScheduleBucket.TODAY -> Things3TodayYellow
-    ScheduleBucket.EVENING -> Things3EveningIndigo
-    ScheduleBucket.SCHEDULED -> PriorityHighColor
-    ScheduleBucket.ANYTIME -> Things3AnytimeTeal
-    ScheduleBucket.SOMEDAY -> Things3SomedayAmber
+fun ScheduleBucket.accentColor(): Color {
+    if (LocalIsEInkTheme.current) {
+        return MaterialTheme.colorScheme.primary
+    }
+    return when (this) {
+        ScheduleBucket.INBOX -> Things3Blue
+        ScheduleBucket.TODAY -> Things3TodayYellow
+        ScheduleBucket.EVENING -> Things3EveningIndigo
+        ScheduleBucket.SCHEDULED -> PriorityHighColor
+        ScheduleBucket.ANYTIME -> Things3AnytimeTeal
+        ScheduleBucket.SOMEDAY -> Things3SomedayAmber
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -82,6 +104,7 @@ fun ScheduleBucket.accentColor(): Color = when (this) {
 fun SwipeableTaskRow(
     task: Task,
     showBelongsToBadge: Boolean = true,
+    isDragging: Boolean = false,
     onTaskClick: () -> Unit,
     onToggleComplete: () -> Unit,
     onSelectPriority: (Priority) -> Unit,
@@ -123,7 +146,7 @@ fun SwipeableTaskRow(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(bgColor)
                     .padding(horizontal = 20.dp),
                 contentAlignment = Alignment.CenterEnd
@@ -142,14 +165,52 @@ fun SwipeableTaskRow(
             }
         }
     ) {
+        val isEInk = LocalIsEInkTheme.current
+        val rowInteraction = remember { MutableInteractionSource() }
+        val isPressed by rowInteraction.collectIsPressedAsState()
+        var isTapPushing by remember { mutableStateOf(false) }
+        val pushScope = rememberCoroutineScope()
+        val currentOnTaskClick by rememberUpdatedState(onTaskClick)
+
+        val cardScale by animateFloatAsState(
+            targetValue = if (!isDragging && (isPressed || isTapPushing)) 0.965f else 1f,
+            animationSpec = spring(dampingRatio = 0.82f, stiffness = 900f),
+            label = "taskCardPushScale"
+        )
+        val cardColor by animateColorAsState(
+            targetValue = if (isDragging) {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            } else {
+                MaterialTheme.colorScheme.surface
+            },
+            animationSpec = TaskMasterMotion.emphasizedTween(150),
+            label = "dragCardColor"
+        )
         Surface(
-            color = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(12.dp)
+            color = cardColor,
+            shape = RoundedCornerShape(14.dp),
+            shadowElevation = if (isDragging || isEInk) 0.dp else 1.5.dp,
+            border = if (isEInk) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
+            modifier = Modifier.graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
+            }
         ) {
             TaskRowContent(
                 task = task,
                 showBelongsToBadge = showBelongsToBadge,
-                onTaskClick = onTaskClick,
+                rowInteraction = rowInteraction,
+                onTaskClick = {
+                    if (!isTapPushing) {
+                        pushScope.launch {
+                            isTapPushing = true
+                            delay(75L)
+                            currentOnTaskClick()
+                            delay(150L)
+                            isTapPushing = false
+                        }
+                    }
+                },
                 onToggleComplete = onToggleComplete,
                 onSelectPriority = onSelectPriority,
                 onStartFocus = onStartFocus
@@ -163,13 +224,13 @@ fun SwipeableTaskRow(
 private fun TaskRowContent(
     task: Task,
     showBelongsToBadge: Boolean,
+    rowInteraction: MutableInteractionSource,
     onTaskClick: () -> Unit,
     onToggleComplete: () -> Unit,
     onSelectPriority: (Priority) -> Unit,
     onStartFocus: () -> Unit
 ) {
     var showPriorityMenu by remember { mutableStateOf(false) }
-    val rowInteraction = remember { MutableInteractionSource() }
     val isFinished = task.status != TaskStatus.OPEN
 
     val priorityTint by animateColorAsState(
@@ -197,6 +258,8 @@ private fun TaskRowContent(
         task.notes.isNotBlank() ||
             task.scheduledDateEpochDay != null ||
             task.scheduledTimeMinutes != null ||
+            task.endDateEpochDay != null ||
+            task.endTimeMinutes != null ||
             task.deadlineEpochDay != null ||
             task.recurrenceRule.isRecurring ||
             task.subtasks.isNotEmpty() ||
@@ -206,15 +269,15 @@ private fun TaskRowContent(
             (showBelongsToBadge && (task.project != null || task.area != null))
     }
 
+    val compactRows = LocalAppPreferences.current.compactTaskRows
     Row(
         verticalAlignment = Alignment.Top,
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer { alpha = rowAlpha }
-            .pressScale(rowInteraction, pressedScale = 0.985f)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable(interactionSource = rowInteraction, indication = ripple(), onClick = onTaskClick)
-            .padding(vertical = 8.dp, horizontal = 6.dp)
+            .padding(vertical = if (compactRows) 6.dp else 10.dp, horizontal = 10.dp)
     ) {
         Box(modifier = Modifier.padding(top = 2.dp)) {
             CircularCheckbox(
@@ -251,30 +314,54 @@ private fun TaskRowContent(
                     modifier = Modifier.padding(top = 4.dp)
                 ) {
                     if (showBelongsToBadge) {
-                        val originLabel = task.project?.title ?: task.area?.title
+                        val originProj = task.project
+                        val originArea = task.area
+                        val originLabel = originProj?.title ?: originArea?.title
                         if (originLabel != null) {
+                            val originEmoji = originProj?.iconName ?: originArea?.iconName
+                            val originColor = originProj?.resolvedColor() ?: originArea?.resolvedColor() ?: MaterialTheme.colorScheme.primary
+                            val badgeText = if (!originEmoji.isNullOrBlank()) "$originEmoji $originLabel" else originLabel
                             MetadataBadge(
-                                icon = TaskMasterIcons.Folder,
-                                text = originLabel,
-                                tint = MaterialTheme.colorScheme.primary
+                                icon = if (!originEmoji.isNullOrBlank()) null else if (originProj != null) TaskMasterIcons.ViewAgenda else TaskMasterIcons.Folder,
+                                text = badgeText,
+                                tint = originColor
                             )
                         }
                     }
-                    if (task.scheduledDateEpochDay != null || task.scheduledTimeMinutes != null) {
-                        val dateText = task.scheduledDateEpochDay?.let { formatEpochDay(it) }.orEmpty()
-                        val timeText = task.scheduledTimeMinutes?.let { formatTimeMinutes(it) }.orEmpty()
-                        val combined = listOf(dateText, timeText).filter { it.isNotEmpty() }.joinToString(" · ")
-                        MetadataBadge(
-                            icon = TaskMasterIcons.Schedule,
-                            text = combined,
-                            tint = MaterialTheme.colorScheme.secondary
+                    if (task.scheduledDateEpochDay != null || task.scheduledTimeMinutes != null ||
+                        task.endDateEpochDay != null || task.endTimeMinutes != null
+                    ) {
+                        val combined = formatScheduleRangeSummary(
+                            scheduleBucket = task.scheduleBucket,
+                            startEpochDay = task.scheduledDateEpochDay,
+                            startTimeMinutes = task.scheduledTimeMinutes,
+                            endEpochDay = task.endDateEpochDay,
+                            endTimeMinutes = task.endTimeMinutes,
+                            fallbackBucketLabel = false
                         )
+                        if (combined.isNotEmpty()) {
+                            MetadataBadge(
+                                icon = TaskMasterIcons.Schedule,
+                                text = combined,
+                                tint = MaterialTheme.colorScheme.secondary
+                            )
+                        }
                     }
                     if (task.deadlineEpochDay != null) {
-                        val isOverdue = !isFinished && task.deadlineEpochDay < LocalDate.now().toEpochDay()
+                        val todayDay = LocalDate.now().toEpochDay()
+                        val isOverdue = !isFinished && (
+                            task.deadlineEpochDay < todayDay ||
+                                (task.deadlineEpochDay == todayDay && task.deadlineTimeMinutes != null &&
+                                    task.deadlineTimeMinutes < java.time.LocalTime.now().let { it.hour * 60 + it.minute })
+                            )
+                        val deadlineText = buildString {
+                            append("Due ")
+                            append(formatEpochDay(task.deadlineEpochDay))
+                            task.deadlineTimeMinutes?.let { append(" · ${formatTimeMinutes(it)}") }
+                        }
                         MetadataBadge(
                             icon = TaskMasterIcons.Event,
-                            text = "Due ${formatEpochDay(task.deadlineEpochDay)}",
+                            text = deadlineText,
                             tint = if (isOverdue) Things3DeadlineRed else MaterialTheme.colorScheme.secondary
                         )
                     }
@@ -378,19 +465,21 @@ private fun TaskRowContent(
 
 @Composable
 private fun MetadataBadge(
-    icon: ImageVector,
+    icon: ImageVector?,
     text: String,
     tint: Color
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(13.dp)
-        )
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(13.dp)
+            )
+        }
         if (text.isNotEmpty()) {
-            Spacer(Modifier.width(3.dp))
+            if (icon != null) Spacer(Modifier.width(3.dp))
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelSmall,
@@ -484,6 +573,7 @@ fun AnimatedSelectedCheckIcon(isSelected: Boolean) {
 @Composable
 fun TaskDatePickerDialog(
     initialSelectedEpochDay: Long?,
+    confirmLabel: String = "OK",
     onDismiss: () -> Unit,
     onConfirm: (Long?) -> Unit
 ) {
@@ -503,7 +593,7 @@ fun TaskDatePickerDialog(
                 interactionSource = okInteraction,
                 modifier = Modifier.pressScale(okInteraction)
             ) {
-                Text("OK")
+                Text(confirmLabel)
             }
         },
         dismissButton = {

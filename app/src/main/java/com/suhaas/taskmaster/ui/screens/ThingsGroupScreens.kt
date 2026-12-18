@@ -1,20 +1,29 @@
 package com.suhaas.taskmaster.ui.screens
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.suhaas.taskmaster.ui.icons.TaskMasterIcons
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.suhaas.taskmaster.domain.model.Project
@@ -22,7 +31,14 @@ import com.suhaas.taskmaster.domain.model.ScheduleBucket
 import com.suhaas.taskmaster.domain.model.Task
 import com.suhaas.taskmaster.domain.model.TaskStatus
 import com.suhaas.taskmaster.ui.components.AnimatedIconButton
-import com.suhaas.taskmaster.ui.components.SwipeableTaskRow
+import com.suhaas.taskmaster.ui.components.AreaProjectEditorDialog
+import com.suhaas.taskmaster.ui.components.DailySummaryStatsCard
+import com.suhaas.taskmaster.ui.components.DragHit
+import com.suhaas.taskmaster.ui.components.EntityGlyph
+import com.suhaas.taskmaster.ui.components.TaskListSection
+import com.suhaas.taskmaster.ui.components.containerVerticalDragToReorder
+import com.suhaas.taskmaster.ui.components.containsPoint
+import com.suhaas.taskmaster.ui.components.resolvedColor
 import com.suhaas.taskmaster.ui.theme.PriorityHighColor
 import com.suhaas.taskmaster.ui.theme.TaskMasterMotion
 import com.suhaas.taskmaster.ui.theme.Things3AnytimeTeal
@@ -30,38 +46,6 @@ import com.suhaas.taskmaster.ui.theme.Things3Blue
 import com.suhaas.taskmaster.ui.theme.Things3LogbookGreen
 import com.suhaas.taskmaster.ui.theme.Things3SomedayAmber
 import kotlinx.coroutines.delay
-
-@Composable
-fun AnytimeScreen(
-    onMenuClick: () -> Unit,
-    onOpenTask: (Task) -> Unit,
-    onStartTaskFocus: (Task) -> Unit,
-    onOpenFocusTimer: () -> Unit,
-    viewModel: TaskViewModel = hiltViewModel()
-) {
-    val tasks by viewModel.anytimeTasks.collectAsStateWithLifecycle()
-    val areas by viewModel.areas.collectAsStateWithLifecycle()
-    val projects by viewModel.projects.collectAsStateWithLifecycle()
-
-    TaskListScreen(
-        title = "Anytime",
-        titleIcon = TaskMasterIcons.Layers,
-        titleIconTint = Things3AnytimeTeal,
-        tasks = tasks,
-        areas = areas,
-        projects = projects,
-        headingsProvider = viewModel::headingsForProject,
-        defaultBucket = ScheduleBucket.ANYTIME,
-        onMenuClick = onMenuClick,
-        onTaskClick = onOpenTask,
-        onToggleComplete = viewModel::toggleComplete,
-        onDeleteTask = viewModel::deleteTask,
-        onSetPriority = viewModel::setPriority,
-        onStartTaskFocus = onStartTaskFocus,
-        onOpenFocusTimer = onOpenFocusTimer,
-        onAddTask = viewModel::addTaskDraft
-    )
-}
 
 @Composable
 fun SomedayScreen(
@@ -83,6 +67,9 @@ fun SomedayScreen(
         areas = areas,
         projects = projects,
         headingsProvider = viewModel::headingsForProject,
+        onCreateArea = { title, cb -> viewModel.addArea(title, onCreated = cb) },
+        onCreateProject = { title, areaId, cb -> viewModel.addProject(title, areaId, onCreated = cb) },
+        onReorderTasks = viewModel::reorderTasks,
         defaultBucket = ScheduleBucket.SOMEDAY,
         onMenuClick = onMenuClick,
         onTaskClick = onOpenTask,
@@ -104,6 +91,7 @@ fun LogbookScreen(
     viewModel: TaskViewModel = hiltViewModel()
 ) {
     val tasks by viewModel.logbookTasks.collectAsStateWithLifecycle()
+    val dailyStats by viewModel.dailyFocusStats.collectAsStateWithLifecycle()
 
     TaskListScreen(
         title = "Logbook",
@@ -111,6 +99,13 @@ fun LogbookScreen(
         titleIconTint = Things3LogbookGreen,
         tasks = tasks,
         allowAdd = false,
+        showListWhenEmpty = true,
+        headerContent = {
+            DailySummaryStatsCard(
+                stats = dailyStats,
+                modifier = Modifier.padding(top = 6.dp, bottom = 10.dp)
+            )
+        },
         onMenuClick = onMenuClick,
         onTaskClick = onOpenTask,
         onToggleComplete = viewModel::toggleComplete,
@@ -146,19 +141,25 @@ fun AreaScreen(
     }
 
     var showCreateProjectDialog by remember { mutableStateOf(false) }
+    var showEditAreaDialog by remember { mutableStateOf(false) }
     var showDeleteAreaDialog by remember { mutableStateOf(false) }
 
     TaskListScreen(
         title = area?.title ?: "Area",
         titleIcon = TaskMasterIcons.Folder,
-        titleIconTint = Things3AnytimeTeal,
+        titleEmoji = area?.iconName,
+        titleIconTint = area?.resolvedColor() ?: Things3AnytimeTeal,
         tasks = directTasks,
         areas = areas,
         projects = projects,
         headingsProvider = viewModel::headingsForProject,
+        onCreateArea = { title, cb -> viewModel.addArea(title, onCreated = cb) },
+        onCreateProject = { title, areaId, cb -> viewModel.addProject(title, areaId, onCreated = cb) },
+        onReorderTasks = viewModel::reorderTasks,
         defaultBucket = ScheduleBucket.ANYTIME,
         defaultAreaId = areaId,
         showBelongsToBadge = false,
+        showListWhenEmpty = areaProjects.isNotEmpty(),
         onMenuClick = onMenuClick,
         onTaskClick = onOpenTask,
         onToggleComplete = viewModel::toggleComplete,
@@ -169,6 +170,11 @@ fun AreaScreen(
         extraTopBarActions = {
             if (area != null) {
                 AnimatedIconButton(
+                    onClick = { showEditAreaDialog = true }
+                ) {
+                    Icon(TaskMasterIcons.Edit, contentDescription = "Customize area")
+                }
+                AnimatedIconButton(
                     onClick = { showDeleteAreaDialog = true }
                 ) {
                     Icon(TaskMasterIcons.Delete, contentDescription = "Delete area")
@@ -176,6 +182,19 @@ fun AreaScreen(
             }
         },
         headerContent = {
+            var localProjects by remember { mutableStateOf(areaProjects) }
+            var draggedProjectId by remember { mutableStateOf<Long?>(null) }
+            var projectDragOffsetY by remember { mutableFloatStateOf(0f) }
+            val projectRects = remember { mutableStateMapOf<Long, Rect>() }
+            val haptic = LocalHapticFeedback.current
+            val handleZonePx = with(LocalDensity.current) { 52.dp.toPx() }
+
+            LaunchedEffect(areaProjects) {
+                if (draggedProjectId == null) {
+                    localProjects = areaProjects
+                }
+            }
+
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -193,13 +212,99 @@ fun AreaScreen(
                         Text("New Project")
                     }
                 }
-                areaProjects.forEach { project ->
-                    val projectTasks = allTasks.filter { it.projectId == project.id }
-                    ProjectSummaryCard(
-                        project = project,
-                        tasks = projectTasks,
-                        onClick = { onOpenProject(project.id) }
-                    )
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .containerVerticalDragToReorder(
+                            enabled = localProjects.size > 1,
+                            findItemAt = { pos ->
+                                val hit = localProjects.firstOrNull { proj ->
+                                    projectRects[proj.id]?.containsPoint(pos) == true
+                                } ?: return@containerVerticalDragToReorder null
+                                val rect = projectRects[hit.id]!!
+                                DragHit(
+                                    id = hit.id,
+                                    isDirectHandle = pos.x >= rect.right - handleZonePx
+                                )
+                            },
+                            onDragStart = { id, _ ->
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                draggedProjectId = id
+                                projectDragOffsetY = 0f
+                            },
+                            onDrag = { deltaY, _ ->
+                                val activeId = draggedProjectId ?: return@containerVerticalDragToReorder
+                                projectDragOffsetY += deltaY
+                                val idx = localProjects.indexOfFirst { it.id == activeId }
+                                val activeRect = projectRects[activeId] ?: return@containerVerticalDragToReorder
+                                val centerY = activeRect.center.y + projectDragOffsetY
+                                if (projectDragOffsetY > 0f && idx in 0 until localProjects.lastIndex) {
+                                    val nextId = localProjects[idx + 1].id
+                                    val nextRect = projectRects[nextId]
+                                    if (nextRect != null && centerY > nextRect.center.y) {
+                                        val spacing = (nextRect.top - activeRect.bottom).coerceAtLeast(0f)
+                                        val mutable = localProjects.toMutableList()
+                                        val moved = mutable.removeAt(idx)
+                                        mutable.add(idx + 1, moved)
+                                        localProjects = mutable
+                                        projectDragOffsetY -= (nextRect.height + spacing)
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                } else if (projectDragOffsetY < 0f && idx > 0) {
+                                    val prevId = localProjects[idx - 1].id
+                                    val prevRect = projectRects[prevId]
+                                    if (prevRect != null && centerY < prevRect.center.y) {
+                                        val shift = (activeRect.top - prevRect.top).coerceAtLeast(prevRect.height)
+                                        val mutable = localProjects.toMutableList()
+                                        val moved = mutable.removeAt(idx)
+                                        mutable.add(idx - 1, moved)
+                                        localProjects = mutable
+                                        projectDragOffsetY += shift
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                }
+                            },
+                            onDragEnd = {
+                                val finalOrder = localProjects
+                                draggedProjectId = null
+                                projectDragOffsetY = 0f
+                                if (finalOrder.map { it.id } != areaProjects.map { it.id }) {
+                                    viewModel.reorderProjects(finalOrder)
+                                }
+                            },
+                            onDragCancel = {
+                                draggedProjectId = null
+                                projectDragOffsetY = 0f
+                                localProjects = areaProjects
+                            }
+                        )
+                ) {
+                    localProjects.forEach { project ->
+                        val projectTasks = allTasks.filter { it.projectId == project.id }
+                        val isDraggingProj = draggedProjectId == project.id
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .zIndex(if (isDraggingProj) 20f else 0f)
+                                .onGloballyPositioned { coords ->
+                                    projectRects[project.id] = coords.boundsInParent()
+                                }
+                        ) {
+                            ProjectSummaryCard(
+                                project = project,
+                                tasks = projectTasks,
+                                showDragHandle = localProjects.size > 1,
+                                isDragging = isDraggingProj,
+                                onClick = { onOpenProject(project.id) },
+                                modifier = Modifier.graphicsLayer {
+                                    translationY = if (isDraggingProj) projectDragOffsetY else 0f
+                                    scaleX = if (isDraggingProj) 1.02f else 1f
+                                    scaleY = if (isDraggingProj) 1.02f else 1f
+                                }
+                            )
+                        }
+                    }
                 }
                 if (directTasks.isNotEmpty()) {
                     Text(
@@ -222,13 +327,42 @@ fun AreaScreen(
     )
 
     if (showCreateProjectDialog) {
-        CreateNamedEntityDialog(
+        AreaProjectEditorDialog(
             dialogTitle = "New Project",
             fieldLabel = "Project title",
+            confirmLabel = "Create",
             onDismiss = { showCreateProjectDialog = false },
-            onConfirm = { title ->
-                viewModel.addProject(title = title, areaId = areaId)
+            onConfirm = { title, colorHex, emoji ->
+                viewModel.addProject(
+                    title = title,
+                    areaId = areaId,
+                    colorHex = colorHex,
+                    iconName = emoji
+                )
                 showCreateProjectDialog = false
+            }
+        )
+    }
+
+    if (showEditAreaDialog && area != null) {
+        AreaProjectEditorDialog(
+            dialogTitle = "Customize Area",
+            fieldLabel = "Area name",
+            initialTitle = area.title,
+            initialColorHex = area.colorHex,
+            initialEmoji = area.iconName,
+            confirmLabel = "Save",
+            onDismiss = { showEditAreaDialog = false },
+            onConfirm = { title, colorHex, emoji ->
+                viewModel.updateArea(
+                    area.copy(
+                        title = title,
+                        colorHex = colorHex,
+                        iconName = emoji,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+                showEditAreaDialog = false
             }
         )
     }
@@ -276,6 +410,7 @@ fun ProjectScreen(
     }
     var isDeletingProject by remember(project?.id) { mutableStateOf(false) }
     var showCreateHeadingDialog by remember { mutableStateOf(false) }
+    var showEditProjectDialog by remember { mutableStateOf(false) }
     var showDeleteProjectDialog by remember { mutableStateOf(false) }
 
     fun flushProjectNotesIfNeeded() {
@@ -307,11 +442,15 @@ fun ProjectScreen(
     TaskListScreen(
         title = project?.title ?: "Project",
         titleIcon = TaskMasterIcons.ViewAgenda,
-        titleIconTint = Things3Blue,
+        titleEmoji = project?.iconName,
+        titleIconTint = project?.resolvedColor() ?: Things3Blue,
         tasks = projectTasks,
         areas = areas,
         projects = projects,
         headingsProvider = viewModel::headingsForProject,
+        onCreateArea = { title, cb -> viewModel.addArea(title, onCreated = cb) },
+        onCreateProject = { title, areaId, cb -> viewModel.addProject(title, areaId, onCreated = cb) },
+        onReorderTasks = viewModel::reorderTasks,
         defaultBucket = ScheduleBucket.ANYTIME,
         defaultAreaId = project?.areaId,
         defaultProjectId = projectId,
@@ -326,6 +465,11 @@ fun ProjectScreen(
         onOpenFocusTimer = onOpenFocusTimer,
         extraTopBarActions = {
             if (project != null) {
+                AnimatedIconButton(
+                    onClick = { showEditProjectDialog = true }
+                ) {
+                    Icon(TaskMasterIcons.Edit, contentDescription = "Customize project")
+                }
                 AnimatedIconButton(
                     onClick = {
                         lastFlushedNotes = projectNotes
@@ -379,78 +523,54 @@ fun ProjectScreen(
                 }
             }
         },
-        customListContent = { filteredTasks ->
+        sectionsProvider = { filteredTasks ->
             val ungrouped = filteredTasks.filter { task ->
                 task.headingId == null || headings.none { it.id == task.headingId }
             }
-            items(
-                items = ungrouped,
-                key = { it.id },
-                contentType = { "task" }
-            ) { task ->
-                SwipeableTaskRow(
-                    task = task,
-                    showBelongsToBadge = false,
-                    onTaskClick = { onOpenTask(task) },
-                    onToggleComplete = { viewModel.toggleComplete(task) },
-                    onSelectPriority = { priority -> viewModel.setPriority(task, priority) },
-                    onStartFocus = { onStartTaskFocus(task) },
-                    onDelete = { viewModel.deleteTask(task) },
-                    modifier = Modifier.animateItem(
-                        fadeInSpec = TaskMasterMotion.emphasizedTween(220),
-                        placementSpec = TaskMasterMotion.ItemPlacementSpring,
-                        fadeOutSpec = TaskMasterMotion.emphasizedTween(180)
-                    )
-                )
-            }
-
-            headings.forEach { heading ->
-                val headingTasks = filteredTasks.filter { it.headingId == heading.id }
-                item(key = "heading_${heading.id}", contentType = "header") {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .animateItem()
-                            .padding(top = 14.dp, bottom = 4.dp, start = 4.dp)
-                    ) {
-                        Text(
-                            text = heading.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Things3Blue,
-                            modifier = Modifier.weight(1f)
+            buildList {
+                if (ungrouped.isNotEmpty() || headings.isEmpty()) {
+                    add(
+                        TaskListSection(
+                            id = "project_${projectId}_ungrouped",
+                            tasks = ungrouped,
+                            onReorderSection = viewModel::reorderTasks
                         )
-                        AnimatedIconButton(
-                            onClick = { viewModel.deleteHeading(heading) },
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(
-                                imageVector = TaskMasterIcons.Close,
-                                contentDescription = "Delete heading",
-                                modifier = Modifier.size(14.dp),
-                                tint = MaterialTheme.colorScheme.secondary
-                            )
-                        }
-                    }
+                    )
                 }
-                items(
-                    items = headingTasks,
-                    key = { it.id },
-                    contentType = { "task" }
-                ) { task ->
-                    SwipeableTaskRow(
-                        task = task,
-                        showBelongsToBadge = false,
-                        onTaskClick = { onOpenTask(task) },
-                        onToggleComplete = { viewModel.toggleComplete(task) },
-                        onSelectPriority = { priority -> viewModel.setPriority(task, priority) },
-                        onStartFocus = { onStartTaskFocus(task) },
-                        onDelete = { viewModel.deleteTask(task) },
-                        modifier = Modifier.animateItem(
-                            fadeInSpec = TaskMasterMotion.emphasizedTween(220),
-                            placementSpec = TaskMasterMotion.ItemPlacementSpring,
-                            fadeOutSpec = TaskMasterMotion.emphasizedTween(180)
+                headings.forEach { heading ->
+                    val headingTasks = filteredTasks.filter { it.headingId == heading.id }
+                    add(
+                        TaskListSection(
+                            id = "project_heading_${heading.id}",
+                            tasks = headingTasks,
+                            onReorderSection = viewModel::reorderTasks,
+                            header = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 14.dp, bottom = 4.dp, start = 4.dp)
+                                ) {
+                                    Text(
+                                        text = heading.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = project?.resolvedColor() ?: Things3Blue,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    AnimatedIconButton(
+                                        onClick = { viewModel.deleteHeading(heading) },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = TaskMasterIcons.Close,
+                                            contentDescription = "Delete heading",
+                                            modifier = Modifier.size(14.dp),
+                                            tint = MaterialTheme.colorScheme.secondary
+                                        )
+                                    }
+                                }
+                            }
                         )
                     )
                 }
@@ -479,6 +599,29 @@ fun ProjectScreen(
         )
     }
 
+    if (showEditProjectDialog && project != null) {
+        AreaProjectEditorDialog(
+            dialogTitle = "Customize Project",
+            fieldLabel = "Project title",
+            initialTitle = project.title,
+            initialColorHex = project.colorHex,
+            initialEmoji = project.iconName,
+            confirmLabel = "Save",
+            onDismiss = { showEditProjectDialog = false },
+            onConfirm = { title, colorHex, emoji ->
+                viewModel.updateProject(
+                    project.copy(
+                        title = title,
+                        colorHex = colorHex,
+                        iconName = emoji,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+                showEditProjectDialog = false
+            }
+        )
+    }
+
     if (showDeleteProjectDialog && project != null) {
         ConfirmDeleteDialog(
             title = "Delete \"${project.title}\"?",
@@ -498,16 +641,24 @@ fun ProjectScreen(
 private fun ProjectSummaryCard(
     project: Project,
     tasks: List<Task>,
-    onClick: () -> Unit
+    showDragHandle: Boolean = false,
+    isDragging: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val total = tasks.size
     val completed = tasks.count { it.isCompleted }
     val progress = if (total > 0) completed.toFloat() / total.toFloat() else 0f
+    val accent = project.resolvedColor()
 
     Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier
+        color = if (isDragging) {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+        },
+        shape = RoundedCornerShape(14.dp),
+        modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
     ) {
@@ -515,7 +666,17 @@ private fun ProjectSummaryCard(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
-            ProjectProgressRing(progress = progress, modifier = Modifier.size(18.dp))
+            if (!project.iconName.isNullOrBlank()) {
+                EntityGlyph(
+                    emoji = project.iconName,
+                    fallbackIcon = TaskMasterIcons.ViewAgenda,
+                    tint = accent,
+                    size = 16.dp,
+                    badgeSize = 26.dp
+                )
+            } else {
+                ProjectProgressRing(progress = progress, accentColor = accent, modifier = Modifier.size(18.dp))
+            }
             Spacer(Modifier.width(12.dp))
             Text(
                 text = project.title,
@@ -527,6 +688,20 @@ private fun ProjectSummaryCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.secondary
             )
+            if (showDragHandle) {
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        imageVector = TaskMasterIcons.DragHandle,
+                        contentDescription = "Reorder project",
+                        tint = MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -534,6 +709,7 @@ private fun ProjectSummaryCard(
 @Composable
 fun ProjectProgressRing(
     progress: Float,
+    accentColor: Color = Things3Blue,
     modifier: Modifier = Modifier
 ) {
     val animatedProgress by animateFloatAsState(
@@ -542,7 +718,7 @@ fun ProjectProgressRing(
         label = "projectProgress"
     )
     val trackColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.3f)
-    val fillColor = Things3Blue
+    val fillColor = accentColor
 
     Canvas(modifier = modifier) {
         val stroke = 2.5.dp.toPx()

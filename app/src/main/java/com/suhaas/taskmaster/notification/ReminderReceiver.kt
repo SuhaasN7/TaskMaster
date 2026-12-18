@@ -25,41 +25,61 @@ class ReminderReceiver : BroadcastReceiver() {
     @Inject
     lateinit var repository: TaskRepository
 
+    @Inject
+    lateinit var reminderScheduler: ReminderScheduler
+
     override fun onReceive(context: Context, intent: Intent) {
         val reminderId = intent.getLongExtra(EXTRA_REMINDER_ID, 0L)
+        val taskId = intent.getLongExtra(EXTRA_TASK_ID, 0L)
         val fallbackTitle = intent.getStringExtra(EXTRA_TASK_TITLE) ?: "Task Reminder"
         val fallbackNotes = intent.getStringExtra(EXTRA_TASK_NOTES).orEmpty()
 
         val pendingResult = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                var resolvedTitle = fallbackTitle
-                var resolvedNotes = fallbackNotes
-                var shouldNotify = true
+                when (intent.action) {
+                    ACTION_COMPLETE -> {
+                        handleCompleteAction(context, reminderId, taskId)
+                    }
+                    ACTION_SNOOZE_15M -> {
+                        handleSnoozeAction(context, reminderId, 15 * 60_000L, fallbackTitle, fallbackNotes)
+                    }
+                    ACTION_SNOOZE_1H -> {
+                        handleSnoozeAction(context, reminderId, 60 * 60_000L, fallbackTitle, fallbackNotes)
+                    }
+                    else -> {
+                        var resolvedTitle = fallbackTitle
+                        var resolvedNotes = fallbackNotes
+                        var resolvedTaskId = taskId
+                        var shouldNotify = true
 
-                if (reminderId > 0L) {
-                    val reminder = repository.getReminderById(reminderId)
-                    if (reminder == null || !reminder.isEnabled) {
-                        shouldNotify = false
-                    } else {
-                        repository.markReminderTriggered(reminderId)
-                        val task = repository.getTaskSnapshot(reminder.taskId)
-                        if (task == null || task.status != TaskStatus.OPEN) {
-                            shouldNotify = false
-                        } else {
-                            resolvedTitle = task.title
-                            resolvedNotes = task.notes
+                        if (reminderId > 0L) {
+                            val reminder = repository.getReminderById(reminderId)
+                            if (reminder == null || !reminder.isEnabled) {
+                                shouldNotify = false
+                            } else {
+                                repository.markReminderTriggered(reminderId)
+                                resolvedTaskId = reminder.taskId
+                                val task = repository.getTaskSnapshot(reminder.taskId)
+                                if (task == null || task.status != TaskStatus.OPEN) {
+                                    shouldNotify = false
+                                } else {
+                                    resolvedTitle = task.title
+                                    resolvedNotes = task.notes
+                                }
+                            }
+                        }
+
+                        if (shouldNotify) {
+                            postReminderNotification(
+                                context = context,
+                                reminderId = reminderId,
+                                taskId = resolvedTaskId,
+                                title = resolvedTitle,
+                                notes = resolvedNotes
+                            )
                         }
                     }
-                }
-
-                if (shouldNotify) {
-                    postReminderNotification(
-                        context = context,
-                        reminderId = reminderId,
-                        title = resolvedTitle,
-                        notes = resolvedNotes
-                    )
                 }
             } finally {
                 pendingResult.finish()
@@ -67,9 +87,53 @@ class ReminderReceiver : BroadcastReceiver() {
         }
     }
 
+    private suspend fun handleCompleteAction(context: Context, reminderId: Long, extraTaskId: Long) {
+        val resolvedTaskId = if (extraTaskId > 0L) {
+            extraTaskId
+        } else if (reminderId > 0L) {
+            repository.getReminderById(reminderId)?.taskId ?: 0L
+        } else {
+            0L
+        }
+        if (resolvedTaskId > 0L) {
+            val task = repository.getTaskSnapshot(resolvedTaskId)
+            if (task != null && task.status == TaskStatus.OPEN) {
+                repository.toggleComplete(task)
+                task.reminders.forEach { rem -> reminderScheduler.cancelReminder(rem.id) }
+            }
+        }
+        NotificationManagerCompat.from(context).cancel(reminderId.toInt())
+    }
+
+    private suspend fun handleSnoozeAction(
+        context: Context,
+        reminderId: Long,
+        delayMillis: Long,
+        fallbackTitle: String,
+        fallbackNotes: String
+    ) {
+        if (reminderId > 0L) {
+            val newTrigger = System.currentTimeMillis() + delayMillis
+            val updated = repository.snoozeReminder(reminderId, newTrigger)
+            if (updated != null) {
+                val task = repository.getTaskSnapshot(updated.taskId)
+                if (task == null || task.status == TaskStatus.OPEN) {
+                    reminderScheduler.scheduleReminder(
+                        reminderId = updated.id,
+                        taskTitle = task?.title ?: fallbackTitle,
+                        taskNotes = task?.notes ?: fallbackNotes,
+                        triggerAtMillis = newTrigger
+                    )
+                }
+            }
+        }
+        NotificationManagerCompat.from(context).cancel(reminderId.toInt())
+    }
+
     private fun postReminderNotification(
         context: Context,
         reminderId: Long,
+        taskId: Long,
         title: String,
         notes: String
     ) {
@@ -85,6 +149,34 @@ class ReminderReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val completeIntent = buildActionPendingIntent(
+            context = context,
+            action = ACTION_COMPLETE,
+            requestCode = reminderId.toInt() * 3 + 1,
+            reminderId = reminderId,
+            taskId = taskId,
+            title = title,
+            notes = notes
+        )
+        val snooze15Intent = buildActionPendingIntent(
+            context = context,
+            action = ACTION_SNOOZE_15M,
+            requestCode = reminderId.toInt() * 3 + 2,
+            reminderId = reminderId,
+            taskId = taskId,
+            title = title,
+            notes = notes
+        )
+        val snooze1hIntent = buildActionPendingIntent(
+            context = context,
+            action = ACTION_SNOOZE_1H,
+            requestCode = reminderId.toInt() * 3 + 3,
+            reminderId = reminderId,
+            taskId = taskId,
+            title = title,
+            notes = notes
+        )
+
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
@@ -93,6 +185,9 @@ class ReminderReceiver : BroadcastReceiver() {
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .setContentIntent(contentIntent)
+            .addAction(0, "Complete", completeIntent)
+            .addAction(0, "Snooze 15m", snooze15Intent)
+            .addAction(0, "Snooze 1h", snooze1hIntent)
             .build()
 
         try {
@@ -102,11 +197,40 @@ class ReminderReceiver : BroadcastReceiver() {
         }
     }
 
+    private fun buildActionPendingIntent(
+        context: Context,
+        action: String,
+        requestCode: Int,
+        reminderId: Long,
+        taskId: Long,
+        title: String,
+        notes: String
+    ): PendingIntent {
+        val intent = Intent(context, ReminderReceiver::class.java).apply {
+            this.action = action
+            putExtra(EXTRA_REMINDER_ID, reminderId)
+            putExtra(EXTRA_TASK_ID, taskId)
+            putExtra(EXTRA_TASK_TITLE, title)
+            putExtra(EXTRA_TASK_NOTES, notes)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     companion object {
         const val CHANNEL_ID = "taskmaster_reminders"
         const val EXTRA_REMINDER_ID = "extra_reminder_id"
+        const val EXTRA_TASK_ID = "extra_task_id"
         const val EXTRA_TASK_TITLE = "extra_task_title"
         const val EXTRA_TASK_NOTES = "extra_task_notes"
+
+        const val ACTION_COMPLETE = "com.suhaas.taskmaster.action.REMINDER_COMPLETE"
+        const val ACTION_SNOOZE_15M = "com.suhaas.taskmaster.action.REMINDER_SNOOZE_15M"
+        const val ACTION_SNOOZE_1H = "com.suhaas.taskmaster.action.REMINDER_SNOOZE_1H"
 
         fun ensureChannel(context: Context) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

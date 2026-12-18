@@ -618,4 +618,109 @@ object TaskMasterIcons {
             }
         }
     }
+
+    val Search: ImageVector by lazy {
+        icon("Search") {
+            strokePath(width = 2.1f) {
+                circle(10.8f, 10.8f, 6.6f)
+                moveTo(15.8f, 15.8f)
+                lineTo(20.2f, 20.2f)
+            }
+        }
+    }
+
+    val Settings: ImageVector by lazy {
+        icon("Settings") {
+            strokePath(width = 2.0f) {
+                moveTo(4f, 7f)
+                lineTo(20f, 7f)
+                moveTo(4f, 12f)
+                lineTo(20f, 12f)
+                moveTo(4f, 17f)
+                lineTo(20f, 17f)
+            }
+            filledPath {
+                circle(9f, 7f, 2.2f)
+                circle(15.5f, 12f, 2.2f)
+                circle(10.5f, 17f, 2.2f)
+            }
+        }
+    }
+
+    val Upload: ImageVector by lazy {
+        icon("Upload") {
+            strokePath(width = 2.0f) {
+                moveTo(12f, 15.5f)
+                lineTo(12f, 4.5f)
+                moveTo(8f, 8.5f)
+                lineTo(12f, 4.5f)
+                lineTo(16f, 8.5f)
+                moveTo(4.5f, 15.5f)
+                lineTo(4.5f, 17.5f)
+                arcTo(2.5f, 2.5f, 0f, false, false, 7f, 20f)
+                lineTo(17f, 20f)
+                arcTo(2.5f, 2.5f, 0f, false, false, 19.5f, 17.5f)
+                lineTo(19.5f, 15.5f)
+            }
+        }
+    }
+
+    val Download: ImageVector by lazy {
+        icon("Download") {
+            strokePath(width = 2.0f) {
+                moveTo(12f, 4.5f)
+                lineTo(12f, 15.5f)
+                moveTo(8f, 11.5f)
+                lineTo(12f, 15.5f)
+                lineTo(16f, 11.5f)
+                moveTo(4.5f, 15.5f)
+                lineTo(4.5f, 17.5f)
+                arcTo(2.5f, 2.5f, 0f, false, false, 7f, 20f)
+                lineTo(17f, 20f)
+                arcTo(2.5f, 2.5f, 0f, false, false, 19.5f, 17.5f)
+                lineTo(19.5f, 15.5f)
+            }
+        }
+    }
+
+    val Palette: ImageVector by lazy {
+        icon("Palette") {
+            strokePath(width = 2.0f) {
+                circle(12f, 12f, 8.5f)
+            }
+            filledPath {
+                moveTo(12f, 3.5f)
+                arcTo(8.5f, 8.5f, 0f, false, true, 12f, 20.5f)
+                close()
+            }
+        }
+    }
+
+    val Edit: ImageVector by lazy {
+        icon("Edit") {
+            strokePath(width = 2.0f) {
+                moveTo(15.2f, 4.8f)
+                lineTo(19.2f, 8.8f)
+                lineTo(8.6f, 19.4f)
+                lineTo(4.2f, 20f)
+                lineTo(4.8f, 15.6f)
+                close()
+                moveTo(13.2f, 6.8f)
+                lineTo(17.2f, 10.8f)
+            }
+        }
+    }
+
+    val DragHandle: ImageVector by lazy {
+        icon("DragHandle") {
+            filledPath {
+                circle(9.2f, 6.5f, 1.4f)
+                circle(14.8f, 6.5f, 1.4f)
+                circle(9.2f, 12f, 1.4f)
+                circle(14.8f, 12f, 1.4f)
+                circle(9.2f, 17.5f, 1.4f)
+                circle(14.8f, 17.5f, 1.4f)
+            }
+        }
+    }
 }

@@ -21,6 +21,15 @@ val Things3DarkTextPrimary = Color(0xFFF2F4F8)
 val Things3DarkTextSecondary = Color(0xFF9AA0AA)
 val Things3DarkOutline = Color(0xFF3A404B)
 
+// Authentic E-Ink palette (pure white paper, pitch-black ink, crisp contrast, zero muddy gray)
+val EInkBackground = Color(0xFFFFFFFF)
+val EInkSurface = Color(0xFFFFFFFF)
+val EInkSurfaceVariant = Color(0xFFF2F2F2)
+val EInkInkPrimary = Color(0xFF000000)
+val EInkInkSecondary = Color(0xFF424242)
+val EInkOutline = Color(0xFF1F1F1F)
+val EInkOutlineVariant = Color(0xFF9E9E9E)
+
 // Priority accents
 val PriorityHighColor = Color(0xFFE53935)
 val PriorityMediumColor = Color(0xFFF59E0B)

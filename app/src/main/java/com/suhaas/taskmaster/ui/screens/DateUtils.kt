@@ -9,7 +9,14 @@ import java.util.Locale
 
 private val shortDateFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
 private val weekdayDateFormatter = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())
-private val timeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
+private val time12hFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
+private val time24hFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
+
+@Volatile
+var use24HourClockGlobal: Boolean = false
+
+private fun activeTimeFormatter(use24Hour: Boolean = use24HourClockGlobal): DateTimeFormatter =
+    if (use24Hour) time24hFormatter else time12hFormatter
 
 fun formatEpochDay(epochDay: Long): String {
     val date = LocalDate.ofEpochDay(epochDay)
@@ -35,16 +42,16 @@ fun formatUpcomingHeader(epochDay: Long): String {
     }
 }
 
-fun formatTimeMinutes(minutesFromMidnight: Int): String {
+fun formatTimeMinutes(minutesFromMidnight: Int, use24Hour: Boolean = use24HourClockGlobal): String {
     val hour = (minutesFromMidnight / 60).coerceIn(0, 23)
     val minute = (minutesFromMidnight % 60).coerceIn(0, 59)
-    return LocalTime.of(hour, minute).format(timeFormatter)
+    return LocalTime.of(hour, minute).format(activeTimeFormatter(use24Hour))
 }
 
-fun formatMillisDateTime(millis: Long): String {
+fun formatMillisDateTime(millis: Long, use24Hour: Boolean = use24HourClockGlobal): String {
     val zoned = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())
     val datePart = formatEpochDay(zoned.toLocalDate().toEpochDay())
-    val timePart = zoned.toLocalTime().format(timeFormatter)
+    val timePart = zoned.toLocalTime().format(activeTimeFormatter(use24Hour))
     return "$datePart, $timePart"
 }
 

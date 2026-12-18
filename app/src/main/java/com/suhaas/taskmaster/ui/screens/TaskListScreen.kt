@@ -16,23 +16,34 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.suhaas.taskmaster.ui.icons.TaskMasterIcons
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.suhaas.taskmaster.domain.model.Area
 import com.suhaas.taskmaster.domain.model.NewTaskDraft
 import com.suhaas.taskmaster.domain.model.Priority
@@ -43,17 +54,23 @@ import com.suhaas.taskmaster.domain.model.Task
 import com.suhaas.taskmaster.ui.components.AddTaskComposerOverlay
 import com.suhaas.taskmaster.ui.components.AnimatedIconButton
 import com.suhaas.taskmaster.ui.components.ComposerStage
+import com.suhaas.taskmaster.ui.components.DragHit
 import com.suhaas.taskmaster.ui.components.PriorityFilterMenu
 import com.suhaas.taskmaster.ui.components.RollingCountContent
 import com.suhaas.taskmaster.ui.components.SwipeableTaskRow
+import com.suhaas.taskmaster.ui.components.TaskListSection
+import com.suhaas.taskmaster.ui.components.containerVerticalDragToReorder
 import com.suhaas.taskmaster.ui.components.displayColor
 import com.suhaas.taskmaster.ui.components.flagIcon
 import com.suhaas.taskmaster.ui.components.pressScale
+import com.suhaas.taskmaster.ui.theme.LocalAppPreferences
+import com.suhaas.taskmaster.ui.theme.PriorityHighColor
 import com.suhaas.taskmaster.ui.theme.TaskMasterMotion
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
 val LocalSnackbarHostState = compositionLocalOf<SnackbarHostState?> { null }
+val LocalOpenSearch = staticCompositionLocalOf<() -> Unit> { {} }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,6 +86,7 @@ fun TaskListScreen(
     onOpenFocusTimer: () -> Unit,
     onAddTask: (NewTaskDraft) -> Unit,
     titleIcon: ImageVector? = null,
+    titleEmoji: String? = null,
     titleIconTint: Color = MaterialTheme.colorScheme.primary,
     defaultBucket: ScheduleBucket = ScheduleBucket.INBOX,
     defaultAreaId: Long? = null,
@@ -76,16 +94,31 @@ fun TaskListScreen(
     areas: List<Area> = emptyList(),
     projects: List<Project> = emptyList(),
     headingsProvider: (Long) -> Flow<List<ProjectHeading>> = { flowOf(emptyList()) },
+    onCreateArea: (String, (Long) -> Unit) -> Unit = { _, _ -> },
+    onCreateProject: (String, Long?, (Long) -> Unit) -> Unit = { _, _, _ -> },
+    onReorderTasks: ((List<Task>) -> Unit)? = null,
     showBelongsToBadge: Boolean = true,
     allowAdd: Boolean = true,
     showListWhenEmpty: Boolean = false,
     extraTopBarActions: @Composable RowScope.() -> Unit = {},
     headerContent: @Composable () -> Unit = {},
+    sectionsProvider: ((filteredTasks: List<Task>) -> List<TaskListSection>)? = null,
     customListContent: (LazyListScope.(filteredTasks: List<Task>) -> Unit)? = null
 ) {
     var composerStage by remember { mutableStateOf(ComposerStage.FAB) }
     var selectedPriorityFilter by remember { mutableStateOf<Priority?>(null) }
     var showFilterMenu by remember { mutableStateOf(false) }
+    var pendingDeleteTask by remember { mutableStateOf<Task?>(null) }
+    val appPrefs = LocalAppPreferences.current
+    val openSearch = LocalOpenSearch.current
+
+    val requestDeleteTask: (Task) -> Unit = { task ->
+        if (appPrefs.confirmBeforeDelete) {
+            pendingDeleteTask = task
+        } else {
+            onDeleteTask(task)
+        }
+    }
 
     val displayedTasks = remember(tasks, selectedPriorityFilter) {
         if (selectedPriorityFilter == null) {
@@ -127,7 +160,7 @@ fun TaskListScreen(
                     scaleX = backgroundScale
                     scaleY = backgroundScale
                 },
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = {
                 if (snackbarHostState != null) {
                     SnackbarHost(
@@ -140,7 +173,13 @@ fun TaskListScreen(
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (titleIcon != null) {
+                        if (!titleEmoji.isNullOrBlank()) {
+                            Text(
+                                text = titleEmoji,
+                                fontSize = 20.sp,
+                                modifier = Modifier.padding(end = 10.dp)
+                            )
+                        } else if (titleIcon != null) {
                             Icon(
                                 imageVector = titleIcon,
                                 contentDescription = null,
@@ -221,9 +260,9 @@ fun TaskListScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onSurface
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onBackground
                 )
             )
         }
@@ -232,14 +271,15 @@ fun TaskListScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .padding(vertical = 4.dp)
         ) {
             AnimatedVisibility(
                 visible = selectedPriorityFilter != null,
                 enter = expandVertically(TaskMasterMotion.emphasizedTween()) +
                     fadeIn(TaskMasterMotion.emphasizedTween()),
                 exit = shrinkVertically(TaskMasterMotion.emphasizedTween(TaskMasterMotion.DurationFast)) +
-                    fadeOut(TaskMasterMotion.emphasizedTween(TaskMasterMotion.DurationFast))
+                    fadeOut(TaskMasterMotion.emphasizedTween(TaskMasterMotion.DurationFast)),
+                modifier = Modifier.padding(horizontal = 16.dp)
             ) {
                 val activePriority = selectedPriorityFilter
                 if (activePriority != null) {
@@ -250,7 +290,9 @@ fun TaskListScreen(
                 }
             }
 
-            headerContent()
+            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                headerContent()
+            }
 
             val showEmptyState = displayedTasks.isEmpty() && !showListWhenEmpty
             AnimatedContent(
@@ -268,39 +310,268 @@ fun TaskListScreen(
                         onClearFilter = { selectedPriorityFilter = null }
                     )
                 } else {
+                    val sections = remember(displayedTasks, sectionsProvider, onReorderTasks) {
+                        sectionsProvider?.invoke(displayedTasks)
+                            ?: listOf(
+                                TaskListSection(
+                                    id = "default",
+                                    tasks = displayedTasks,
+                                    onReorderSection = onReorderTasks
+                                )
+                            )
+                    }
+                    val lazyListState = rememberLazyListState()
+                    var localSectionTasks by remember {
+                        mutableStateOf(sections.associate { it.id to it.tasks })
+                    }
+                    var draggedTaskId by remember { mutableStateOf<Long?>(null) }
+                    var draggedSectionId by remember { mutableStateOf<String?>(null) }
+                    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+                    val haptic = LocalHapticFeedback.current
+
+                    LaunchedEffect(sections) {
+                        if (draggedTaskId == null) {
+                            localSectionTasks = sections.associate { it.id to it.tasks }
+                        }
+                    }
+
+                    val hasAnyReorderableSection = remember(sections, customListContent) {
+                        customListContent == null && sections.any { it.onReorderSection != null && it.tasks.size > 1 }
+                    }
+
+                    val dragContainerModifier = Modifier.containerVerticalDragToReorder(
+                        enabled = hasAnyReorderableSection,
+                        findItemAt = { downPos ->
+                            val adjustedY = downPos.y - lazyListState.layoutInfo.beforeContentPadding
+                            val hitInfo = lazyListState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
+                                adjustedY >= info.offset && adjustedY <= info.offset + info.size
+                            } ?: return@containerVerticalDragToReorder null
+                            val taskId = hitInfo.key as? Long ?: return@containerVerticalDragToReorder null
+                            val owning = sections.firstOrNull { sec ->
+                                sec.onReorderSection != null &&
+                                    (localSectionTasks[sec.id] ?: sec.tasks).let { list ->
+                                        list.size > 1 && list.any { it.id == taskId }
+                                    }
+                            } ?: return@containerVerticalDragToReorder null
+                            DragHit(id = taskId, isDirectHandle = false)
+                        },
+                        onDragStart = { taskId, _ ->
+                            val owning = sections.firstOrNull { sec ->
+                                (localSectionTasks[sec.id] ?: sec.tasks).any { it.id == taskId }
+                            }
+                            if (owning != null) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                draggedTaskId = taskId
+                                draggedSectionId = owning.id
+                                dragOffsetY = 0f
+                            }
+                        },
+                        onDrag = { deltaY, _ ->
+                            val activeId = draggedTaskId ?: return@containerVerticalDragToReorder
+                            val secId = draggedSectionId ?: return@containerVerticalDragToReorder
+                            val currentList = localSectionTasks[secId] ?: return@containerVerticalDragToReorder
+                            dragOffsetY += deltaY
+
+                            val visible = lazyListState.layoutInfo.visibleItemsInfo
+                            val draggedInfo = visible.firstOrNull { it.key == activeId }
+                                ?: return@containerVerticalDragToReorder
+                            val curIdx = currentList.indexOfFirst { it.id == activeId }
+                            if (curIdx < 0) return@containerVerticalDragToReorder
+
+                            val draggedCenterY = draggedInfo.offset + draggedInfo.size / 2f + dragOffsetY
+                            if (dragOffsetY > 0f && curIdx < currentList.lastIndex) {
+                                val nextTask = currentList[curIdx + 1]
+                                val nextInfo = visible.firstOrNull { it.key == nextTask.id }
+                                if (nextInfo != null && draggedCenterY > nextInfo.offset + nextInfo.size / 2f) {
+                                    val spacing = (nextInfo.offset - (draggedInfo.offset + draggedInfo.size)).coerceAtLeast(0)
+                                    val mutable = currentList.toMutableList()
+                                    val moved = mutable.removeAt(curIdx)
+                                    mutable.add(curIdx + 1, moved)
+                                    localSectionTasks = localSectionTasks + (secId to mutable)
+                                    dragOffsetY -= (nextInfo.size + spacing).toFloat()
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            } else if (dragOffsetY < 0f && curIdx > 0) {
+                                val prevTask = currentList[curIdx - 1]
+                                val prevInfo = visible.firstOrNull { it.key == prevTask.id }
+                                if (prevInfo != null && draggedCenterY < prevInfo.offset + prevInfo.size / 2f) {
+                                    val shift = (draggedInfo.offset - prevInfo.offset).coerceAtLeast(prevInfo.size)
+                                    val mutable = currentList.toMutableList()
+                                    val moved = mutable.removeAt(curIdx)
+                                    mutable.add(curIdx - 1, moved)
+                                    localSectionTasks = localSectionTasks + (secId to mutable)
+                                    dragOffsetY += shift.toFloat()
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            }
+                        },
+                        onDragEnd = {
+                            val secId = draggedSectionId
+                            val finalOrder = secId?.let { localSectionTasks[it] }
+                            val sec = secId?.let { id -> sections.firstOrNull { it.id == id } }
+                            draggedTaskId = null
+                            draggedSectionId = null
+                            dragOffsetY = 0f
+                            if (sec != null && finalOrder != null && finalOrder.map { it.id } != sec.tasks.map { it.id }) {
+                                sec.onReorderSection?.invoke(finalOrder)
+                            }
+                        },
+                        onDragCancel = {
+                            draggedTaskId = null
+                            draggedSectionId = null
+                            dragOffsetY = 0f
+                            localSectionTasks = sections.associate { it.id to it.tasks }
+                        }
+                    )
+
                     LazyColumn(
-                        contentPadding = PaddingValues(top = 4.dp, bottom = 88.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                        modifier = Modifier.fillMaxSize()
+                        state = lazyListState,
+                        userScrollEnabled = draggedTaskId == null,
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 96.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (appPrefs.compactTaskRows) 4.dp else 6.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(dragContainerModifier)
                     ) {
                         if (customListContent != null) {
                             customListContent(displayedTasks)
                         } else {
-                            items(
-                                items = displayedTasks,
-                                key = { it.id },
-                                contentType = { "task" }
-                            ) { task ->
-                                SwipeableTaskRow(
-                                    task = task,
-                                    showBelongsToBadge = showBelongsToBadge,
-                                    onTaskClick = { onTaskClick(task) },
-                                    onToggleComplete = { onToggleComplete(task) },
-                                    onSelectPriority = { priority -> onSetPriority(task, priority) },
-                                    onStartFocus = { onStartTaskFocus(task) },
-                                    onDelete = { onDeleteTask(task) },
-                                    modifier = Modifier.animateItem(
-                                        fadeInSpec = TaskMasterMotion.emphasizedTween(220),
-                                        placementSpec = TaskMasterMotion.ItemPlacementSpring,
-                                        fadeOutSpec = TaskMasterMotion.emphasizedTween(180)
+                            sections.forEach { section ->
+                                val sectionHeader = section.header
+                                if (sectionHeader != null) {
+                                    item(key = "section_header_${section.id}", contentType = "header") {
+                                        Box(modifier = Modifier.animateItem()) {
+                                            sectionHeader()
+                                        }
+                                    }
+                                }
+                                val sectionTasks = localSectionTasks[section.id] ?: section.tasks
+                                items(
+                                    items = sectionTasks,
+                                    key = { it.id },
+                                    contentType = { "task" }
+                                ) { task ->
+                                    val isDragging = draggedTaskId == task.id
+                                    val placementModifier = if (isDragging) {
+                                        Modifier
+                                    } else {
+                                        Modifier.animateItem(
+                                            fadeInSpec = TaskMasterMotion.emphasizedTween(220),
+                                            placementSpec = TaskMasterMotion.ItemPlacementSpring,
+                                            fadeOutSpec = TaskMasterMotion.emphasizedTween(180)
+                                        )
+                                    }
+                                    val dragScale by animateFloatAsState(
+                                        targetValue = if (isDragging) 1.015f else 1f,
+                                        animationSpec = TaskMasterMotion.emphasizedTween(140),
+                                        label = "taskDragScale"
                                     )
-                                )
+                                    Box(
+                                        modifier = placementModifier
+                                            .zIndex(if (isDragging) 20f else 0f)
+                                            .graphicsLayer {
+                                                translationY = if (isDragging) dragOffsetY else 0f
+                                                scaleX = dragScale
+                                                scaleY = dragScale
+                                            }
+                                    ) {
+                                        SwipeableTaskRow(
+                                            task = task,
+                                            showBelongsToBadge = showBelongsToBadge,
+                                            isDragging = isDragging,
+                                            onTaskClick = { onTaskClick(task) },
+                                            onToggleComplete = { onToggleComplete(task) },
+                                            onSelectPriority = { priority -> onSetPriority(task, priority) },
+                                            onStartFocus = { onStartTaskFocus(task) },
+                                            onDelete = { requestDeleteTask(task) }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
         }
+        }
+
+        AnimatedVisibility(
+            visible = composerStage == ComposerStage.FAB,
+            enter = fadeIn(TaskMasterMotion.emphasizedTween(220)) + scaleIn(
+                initialScale = 0.94f,
+                animationSpec = TaskMasterMotion.emphasizedTween(220)
+            ),
+            exit = fadeOut(TaskMasterMotion.emphasizedTween(130)) + scaleOut(
+                targetScale = 0.94f,
+                animationSpec = TaskMasterMotion.emphasizedTween(130)
+            ),
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .navigationBarsPadding()
+        ) {
+            val searchInteraction = remember { MutableInteractionSource() }
+            val accent = MaterialTheme.colorScheme.primary
+            val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            val pillSurface = if (isDark) {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            } else {
+                MaterialTheme.colorScheme.surface
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = 16.dp,
+                        end = if (allowAdd) 84.dp else 16.dp,
+                        top = 12.dp,
+                        bottom = 18.dp
+                    )
+            ) {
+                Surface(
+                    color = pillSurface,
+                    shape = CircleShape,
+                    shadowElevation = if (isDark) 10.dp else 6.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .pressScale(searchInteraction, pressedScale = 0.97f)
+                        .shadow(
+                            elevation = if (isDark) 12.dp else 10.dp,
+                            shape = CircleShape,
+                            ambientColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.14f),
+                            spotColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.22f),
+                            clip = false
+                        )
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = searchInteraction,
+                                indication = ripple(color = accent),
+                                onClick = openSearch
+                            )
+                            .padding(horizontal = 18.dp)
+                    ) {
+                        Icon(
+                            imageVector = TaskMasterIcons.Search,
+                            contentDescription = "Search tasks",
+                            tint = accent,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = "Search tasks...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.75f else 0.62f),
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
         }
 
         if (allowAdd) {
@@ -314,7 +585,28 @@ fun TaskListScreen(
                 areas = areas,
                 projects = projects,
                 headingsProvider = headingsProvider,
+                onCreateArea = onCreateArea,
+                onCreateProject = onCreateProject,
                 onSaveDraft = onAddTask
+            )
+        }
+
+        pendingDeleteTask?.let { target ->
+            AlertDialog(
+                onDismissRequest = { pendingDeleteTask = null },
+                title = { Text("Delete To-Do?") },
+                text = { Text("Are you sure you want to delete \"${target.title}\"?") },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            pendingDeleteTask = null
+                            onDeleteTask(target)
+                        }
+                    ) { Text("Delete", color = PriorityHighColor) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingDeleteTask = null }) { Text("Cancel") }
+                }
             )
         }
     }

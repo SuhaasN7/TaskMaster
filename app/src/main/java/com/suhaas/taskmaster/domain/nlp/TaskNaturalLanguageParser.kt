@@ -50,7 +50,7 @@ data class ParsedTaskInput(
  * Fast, 100% offline, deterministic natural-language parser for quick task capture.
  *
  * Supported syntax examples:
- * - Dates: `today`, `tonight`, `this evening`, `tomorrow`, `tmrw`, `next fri`, `monday`, `in 3 days`, `dec 25`, `someday`, `anytime`
+ * - Dates: `today`, `tonight`, `this evening`, `tomorrow`, `tmrw`, `next fri`, `monday`, `in 3 days`, `dec 25`, `someday`
  * - Times: `at 5pm`, `9:30 am`, `at 18:30`, `morning`, `afternoon`
  * - Recurrence: `daily`, `every day`, `every 2 weeks`, `every other day`, `every mon and wed`, `every weekday`, `monthly`, `yearly`
  * - Deadlines: `due friday`, `due tomorrow`, `by dec 25`, `deadline next week`
@@ -92,7 +92,6 @@ object TaskNaturalLanguageParser {
     private val TODAY_REGEX = Regex("""(?i)\btoday\b""")
     private val TOMORROW_REGEX = Regex("""(?i)\b(?:tomorrow|tmrw)\b""")
     private val SOMEDAY_REGEX = Regex("""(?i)\bsomeday\b""")
-    private val ANYTIME_REGEX = Regex("""(?i)\banytime\b""")
     private val INBOX_REGEX = Regex("""(?i)\binbox\b""")
     private val IN_RELATIVE_DATE_REGEX = Regex("""(?i)\bin\s+(\d+)\s+(days?|weeks?|months?)\b""")
     private val NEXT_WEEK_REGEX = Regex("""(?i)\bnext\s+week\b""")
@@ -110,7 +109,8 @@ object TaskNaturalLanguageParser {
         input: String,
         today: LocalDate = LocalDate.now(),
         areas: List<Area> = emptyList(),
-        projects: List<Project> = emptyList()
+        projects: List<Project> = emptyList(),
+        weekStartDay: DayOfWeek = DayOfWeek.MONDAY
     ): ParsedTaskInput {
         if (input.isBlank()) {
             return ParsedTaskInput(originalText = input, cleanTitle = input.trim())
@@ -278,7 +278,7 @@ object TaskNaturalLanguageParser {
         var deadlineEpochDay: Long? = null
         DEADLINE_REGEX.find(input)?.let { m ->
             val dateExpr = m.groupValues[1]
-            val resolved = resolveDateExpression(dateExpr, today)
+            val resolved = resolveDateExpression(dateExpr, today, weekStartDay)
             if (resolved != null && claim(m.range, ParsedTokenKind.DEADLINE)) {
                 deadlineEpochDay = resolved.toEpochDay()
             }
@@ -318,13 +318,6 @@ object TaskNaturalLanguageParser {
             }
         }
         if (scheduleBucket == null) {
-            ANYTIME_REGEX.findAll(input).firstOrNull { isRangeFree(it.range) }?.let { m ->
-                if (claim(m.range, ParsedTokenKind.SCHEDULE)) {
-                    scheduleBucket = ScheduleBucket.ANYTIME
-                }
-            }
-        }
-        if (scheduleBucket == null) {
             INBOX_REGEX.findAll(input).firstOrNull { isRangeFree(it.range) }?.let { m ->
                 if (claim(m.range, ParsedTokenKind.SCHEDULE)) {
                     scheduleBucket = ScheduleBucket.INBOX
@@ -344,8 +337,8 @@ object TaskNaturalLanguageParser {
         if (scheduleBucket == null) {
             NEXT_WEEK_REGEX.findAll(input).firstOrNull { isRangeFree(it.range) }?.let { m ->
                 if (claim(m.range, ParsedTokenKind.SCHEDULE)) {
-                    val nextMonday = today.with(TemporalAdjusters.next(DayOfWeek.MONDAY))
-                    scheduledDateEpochDay = nextMonday.toEpochDay()
+                    val nextWeekStart = today.with(TemporalAdjusters.next(weekStartDay))
+                    scheduledDateEpochDay = nextWeekStart.toEpochDay()
                     scheduleBucket = ScheduleBucket.SCHEDULED
                 }
             }
@@ -373,7 +366,7 @@ object TaskNaturalLanguageParser {
                 val qualifier = m.groupValues[1].trim().lowercase()
                 val dow = parseDayOfWeek(m.groupValues[2])
                 if (dow != null && claim(m.range, ParsedTokenKind.SCHEDULE)) {
-                    val date = resolveWeekday(today, dow, forceNextWeek = qualifier == "next")
+                    val date = resolveWeekday(today, dow, forceNextWeek = qualifier == "next", weekStartDay = weekStartDay)
                     scheduledDateEpochDay = date.toEpochDay()
                     scheduleBucket = if (date.isAfter(today)) ScheduleBucket.SCHEDULED else ScheduleBucket.TODAY
                 }
@@ -501,12 +494,16 @@ object TaskNaturalLanguageParser {
             .firstOrNull { range -> range.all { idx -> !used[idx] } }
     }
 
-    private fun resolveDateExpression(expr: String, today: LocalDate): LocalDate? {
+    private fun resolveDateExpression(
+        expr: String,
+        today: LocalDate,
+        weekStartDay: DayOfWeek = DayOfWeek.MONDAY
+    ): LocalDate? {
         val cleaned = expr.trim().lowercase()
         return when {
             cleaned == "today" -> today
             cleaned == "tomorrow" || cleaned == "tmrw" -> today.plusDays(1)
-            cleaned == "next week" -> today.with(TemporalAdjusters.next(DayOfWeek.MONDAY))
+            cleaned == "next week" -> today.with(TemporalAdjusters.next(weekStartDay))
             else -> {
                 IN_RELATIVE_DATE_REGEX.matchEntire(cleaned)?.let { m ->
                     val amount = m.groupValues[1].toLongOrNull() ?: return null
@@ -521,7 +518,7 @@ object TaskNaturalLanguageParser {
                 WEEKDAY_REGEX.matchEntire(cleaned)?.let { m ->
                     val qualifier = m.groupValues[1].trim().lowercase()
                     val dow = parseDayOfWeek(m.groupValues[2]) ?: return null
-                    return resolveWeekday(today, dow, forceNextWeek = qualifier == "next")
+                    return resolveWeekday(today, dow, forceNextWeek = qualifier == "next", weekStartDay = weekStartDay)
                 }
                 null
             }
@@ -538,10 +535,15 @@ object TaskNaturalLanguageParser {
         }
     }
 
-    private fun resolveWeekday(today: LocalDate, target: DayOfWeek, forceNextWeek: Boolean): LocalDate {
+    private fun resolveWeekday(
+        today: LocalDate,
+        target: DayOfWeek,
+        forceNextWeek: Boolean,
+        weekStartDay: DayOfWeek = DayOfWeek.MONDAY
+    ): LocalDate {
         val next = today.with(TemporalAdjusters.next(target))
         if (!forceNextWeek) return next
-        val startOfNextWeek = today.with(TemporalAdjusters.next(DayOfWeek.MONDAY))
+        val startOfNextWeek = today.with(TemporalAdjusters.next(weekStartDay))
         return startOfNextWeek.with(TemporalAdjusters.nextOrSame(target))
     }
 

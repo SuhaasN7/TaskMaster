@@ -33,7 +33,9 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -51,15 +53,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import com.suhaas.taskmaster.ui.icons.TaskMasterIcons
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -74,6 +73,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -95,6 +95,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.suhaas.taskmaster.domain.model.Area
 import com.suhaas.taskmaster.domain.model.AttachmentType
@@ -114,12 +115,15 @@ import com.suhaas.taskmaster.domain.nlp.TaskNaturalLanguageParser
 import com.suhaas.taskmaster.ui.screens.formatEpochDay
 import com.suhaas.taskmaster.ui.screens.formatMillisDateTime
 import com.suhaas.taskmaster.ui.screens.formatTimeMinutes
+import com.suhaas.taskmaster.ui.theme.LocalAppPreferences
+import com.suhaas.taskmaster.ui.theme.LocalIsEInkTheme
 import com.suhaas.taskmaster.ui.theme.TaskMasterMotion
 import com.suhaas.taskmaster.ui.theme.Things3AnytimeTeal
 import com.suhaas.taskmaster.ui.theme.Things3Blue
 import com.suhaas.taskmaster.ui.theme.Things3DeadlineRed
 import com.suhaas.taskmaster.ui.theme.Things3EveningIndigo
 import com.suhaas.taskmaster.ui.theme.Things3SomedayAmber
+import com.suhaas.taskmaster.ui.theme.Things3TodayYellow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -160,9 +164,13 @@ fun AddTaskComposerOverlay(
     areas: List<Area>,
     projects: List<Project>,
     headingsProvider: (Long) -> Flow<List<ProjectHeading>> = { flowOf(emptyList()) },
+    onCreateArea: (String, (Long) -> Unit) -> Unit = { _, _ -> },
+    onCreateProject: (String, Long?, (Long) -> Unit) -> Unit = { _, _, _ -> },
     onSaveDraft: (NewTaskDraft) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val appPrefs = LocalAppPreferences.current
+    val isEInk = LocalIsEInkTheme.current
     val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -174,7 +182,10 @@ fun AddTaskComposerOverlay(
     var selectedBucket by remember { mutableStateOf(defaultBucket) }
     var scheduledEpochDay by remember { mutableStateOf<Long?>(null) }
     var scheduledTimeMinutes by remember { mutableStateOf<Int?>(null) }
+    var endEpochDay by remember { mutableStateOf<Long?>(null) }
+    var endTimeMinutes by remember { mutableStateOf<Int?>(null) }
     var deadlineEpochDay by remember { mutableStateOf<Long?>(null) }
+    var deadlineTimeMinutes by remember { mutableStateOf<Int?>(null) }
     var selectedPriority by remember { mutableStateOf(initialPriority) }
     var selectedAreaId by remember { mutableStateOf(defaultAreaId) }
     var selectedProjectId by remember { mutableStateOf(defaultProjectId) }
@@ -184,28 +195,33 @@ fun AddTaskComposerOverlay(
     var newSubtaskInput by remember { mutableStateOf("") }
     var draftReminders by remember { mutableStateOf<List<DraftReminder>>(emptyList()) }
     var draftAttachments by remember { mutableStateOf<List<DraftAttachment>>(emptyList()) }
-    var nlpEnabled by remember { mutableStateOf(true) }
+    var nlpEnabled by remember(appPrefs.nlpEnabledByDefault) { mutableStateOf(appPrefs.nlpEnabledByDefault) }
 
     var expandedRow by remember { mutableStateOf<DetailAccordionRow?>(null) }
     var showScheduleDatePicker by remember { mutableStateOf(false) }
     var showScheduleTimePicker by remember { mutableStateOf(false) }
+    var showEndDatePicker by remember { mutableStateOf(false) }
+    var showEndTimePicker by remember { mutableStateOf(false) }
     var showDeadlinePicker by remember { mutableStateOf(false) }
+    var showDeadlineTimePicker by remember { mutableStateOf(false) }
     var showRecurrenceEndPicker by remember { mutableStateOf(false) }
     var showCustomReminderPicker by remember { mutableStateOf(false) }
     var showLinkDialog by remember { mutableStateOf(false) }
+    var showAreaProjectPicker by remember { mutableStateOf(false) }
 
     val headingsForProject by remember(selectedProjectId) {
         val pid = selectedProjectId
         if (pid != null) headingsProvider(pid) else flowOf(emptyList())
     }.collectAsStateWithLifecycle(initialValue = emptyList())
 
-    val parsedInput = remember(titleText, nlpEnabled, areas, projects) {
+    val parsedInput = remember(titleText, nlpEnabled, areas, projects, appPrefs.startOfWeek) {
         if (nlpEnabled && titleText.isNotBlank()) {
             TaskNaturalLanguageParser.parse(
                 input = titleText,
                 today = LocalDate.now(),
                 areas = areas,
-                projects = projects
+                projects = projects,
+                weekStartDay = appPrefs.startOfWeek.dayOfWeek
             )
         } else {
             null
@@ -287,7 +303,10 @@ fun AddTaskComposerOverlay(
             else -> null
         }
         scheduledTimeMinutes = null
+        endEpochDay = null
+        endTimeMinutes = null
         deadlineEpochDay = null
+        deadlineTimeMinutes = null
         selectedPriority = initialPriority
         selectedAreaId = defaultAreaId
         selectedProjectId = defaultProjectId
@@ -297,7 +316,7 @@ fun AddTaskComposerOverlay(
         newSubtaskInput = ""
         draftReminders = emptyList()
         draftAttachments = emptyList()
-        nlpEnabled = true
+        nlpEnabled = appPrefs.nlpEnabledByDefault
         expandedRow = null
     }
 
@@ -318,6 +337,7 @@ fun AddTaskComposerOverlay(
         val finalScheduledDay = parsed?.scheduledDateEpochDay ?: scheduledEpochDay
         val finalScheduledTime = parsed?.scheduledTimeMinutes ?: scheduledTimeMinutes
         val finalDeadlineDay = parsed?.deadlineEpochDay ?: deadlineEpochDay
+        val finalDeadlineTime = deadlineTimeMinutes
         val finalPriority = parsed?.priority ?: selectedPriority
         val finalProjectId = parsed?.projectId ?: if (parsed?.areaId != null) null else selectedProjectId
         val finalAreaId = when {
@@ -342,7 +362,10 @@ fun AddTaskComposerOverlay(
                 scheduleBucket = finalBucket,
                 scheduledDateEpochDay = finalScheduledDay,
                 scheduledTimeMinutes = finalScheduledTime,
+                endDateEpochDay = endEpochDay,
+                endTimeMinutes = endTimeMinutes,
                 deadlineEpochDay = finalDeadlineDay,
+                deadlineTimeMinutes = finalDeadlineTime,
                 areaId = finalAreaId,
                 projectId = finalProjectId,
                 headingId = finalHeadingId,
@@ -473,6 +496,7 @@ fun AddTaskComposerOverlay(
         selectedAreaId,
         selectedProjectId,
         deadlineEpochDay,
+        deadlineTimeMinutes,
         recurrenceRule,
         draftSubtasks,
         draftReminders,
@@ -484,7 +508,10 @@ fun AddTaskComposerOverlay(
             if (selectedPriority != Priority.NONE) add("${selectedPriority.label} priority")
             projects.find { it.id == selectedProjectId }?.let { add(it.title) }
                 ?: areas.find { it.id == selectedAreaId }?.let { add(it.title) }
-            deadlineEpochDay?.let { add("Due ${formatEpochDay(it)}") }
+            deadlineEpochDay?.let {
+                val t = deadlineTimeMinutes?.let { mins -> " · ${formatTimeMinutes(mins)}" }.orEmpty()
+                add("Due ${formatEpochDay(it)}$t")
+            }
             if (recurrenceRule.isRecurring) add("Repeats")
             if (draftSubtasks.isNotEmpty()) add("${draftSubtasks.size} subtasks")
             if (draftReminders.isNotEmpty()) add("${draftReminders.size} reminder${if (draftReminders.size > 1) "s" else ""}")
@@ -629,10 +656,11 @@ fun AddTaskComposerOverlay(
             label = "composerBg"
         )
         val containerElevation by animateDpAsState(
-            targetValue = when (visualStage) {
-                ComposerStage.FAB -> 6.dp
-                ComposerStage.MINI -> 14.dp
-                ComposerStage.FULL -> 0.dp
+            targetValue = when {
+                isEInk -> 0.dp
+                visualStage == ComposerStage.FAB -> 12.dp
+                visualStage == ComposerStage.MINI -> 14.dp
+                else -> 0.dp
             },
             animationSpec = TaskMasterMotion.emphasizedTween(260),
             label = "composerElev"
@@ -656,12 +684,25 @@ fun AddTaskComposerOverlay(
         val fabInteraction = remember { MutableInteractionSource() }
         val isFab = stage == ComposerStage.FAB
 
+        val fabAmbientColor = if (visualStage == ComposerStage.FAB) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+        } else {
+            Color.Black.copy(alpha = 0.22f)
+        }
+        val fabSpotColor = if (visualStage == ComposerStage.FAB) {
+            Color.Black.copy(alpha = 0.48f)
+        } else {
+            Color.Black.copy(alpha = 0.32f)
+        }
         Surface(
             color = containerColor,
             shape = RoundedCornerShape(containerCorner),
             shadowElevation = containerElevation,
             border = if (visualStage == ComposerStage.MINI) {
-                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+                BorderStroke(
+                    width = if (isEInk) 1.5.dp else 1.dp,
+                    color = if (isEInk) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                )
             } else {
                 null
             },
@@ -672,9 +713,21 @@ fun AddTaskComposerOverlay(
                 .height(containerHeight)
                 .then(
                     if (isFab) {
+                        Modifier.pressScale(fabInteraction, pressedScale = 0.88f)
+                    } else {
                         Modifier
-                            .pressScale(fabInteraction, pressedScale = 0.88f)
-                            .clip(RoundedCornerShape(containerCorner))
+                    }
+                )
+                .shadow(
+                    elevation = if (visualStage == ComposerStage.FAB && !isEInk) 14.dp else containerElevation,
+                    shape = RoundedCornerShape(containerCorner),
+                    ambientColor = fabAmbientColor,
+                    spotColor = fabSpotColor,
+                    clip = false
+                )
+                .then(
+                    if (isFab) {
+                        Modifier
                             .clickable(
                                 interactionSource = fabInteraction,
                                 indication = null,
@@ -713,189 +766,245 @@ fun AddTaskComposerOverlay(
                             .fillMaxSize()
                             .graphicsLayer { alpha = contentAlpha }
                     ) {
-                        // Stage 2 Top Bar
+                        // Stage 2 Top Bar (true-centered title, crisp balanced controls)
                         AnimatedVisibility(
                             visible = stage == ComposerStage.FULL,
                             enter = expandVertically(TaskMasterMotion.emphasizedTween(260)) + fadeIn(),
                             exit = shrinkVertically(TaskMasterMotion.emphasizedTween(180)) + fadeOut()
                         ) {
-                            Column {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .statusBarsPadding()
-                                        .padding(horizontal = 10.dp, vertical = 8.dp)
-                                ) {
-                                    TextButton(onClick = { onStageChange(ComposerStage.MINI) }) {
-                                        Icon(
-                                            imageVector = TaskMasterIcons.ChevronLeft,
-                                            contentDescription = "Back to mini card",
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                        Text("Mini")
-                                    }
-                                    Text(
-                                        text = "New Task",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onBackground
-                                    )
-                                    Button(
-                                        onClick = { commitSave() },
-                                        enabled = titleText.isNotBlank(),
-                                        shape = CircleShape,
-                                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = MaterialTheme.colorScheme.primary,
-                                            contentColor = MaterialTheme.colorScheme.onPrimary
-                                        )
-                                    ) {
-                                        Text("Save", fontWeight = FontWeight.SemiBold)
-                                    }
-                                }
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            }
-                        }
-
-                        // Shared Title + Tiny Current Bucket Pill + Notes (anchored seamlessly across Stage 1 & 2)
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                val ringColor by animateColorAsState(
-                                    targetValue = if (effectivePriority == Priority.NONE) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        effectivePriority.displayColor()
-                                    },
-                                    animationSpec = TaskMasterMotion.emphasizedTween(180),
-                                    label = "composerRingColor"
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .border(2.dp, ringColor, CircleShape)
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Box(modifier = Modifier.weight(1f)) {
-                                    if (titleText.isEmpty()) {
-                                        Text(
-                                            text = "New To-Do...",
-                                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                                            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.75f)
-                                        )
-                                    }
-                                    BasicTextField(
-                                        value = titleText,
-                                        onValueChange = { titleText = it },
-                                        textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        ),
-                                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                        visualTransformation = if (stage == ComposerStage.MINI) nlpVisualTransformation else VisualTransformation.None,
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(
-                                            capitalization = KeyboardCapitalization.Sentences,
-                                            imeAction = if (stage == ComposerStage.MINI) ImeAction.Done else ImeAction.Next
-                                        ),
-                                        keyboardActions = KeyboardActions(
-                                            onDone = {
-                                                if (stage == ComposerStage.MINI && titleText.isNotBlank()) {
-                                                    commitSave()
-                                                }
-                                            }
-                                        ),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .focusRequester(titleFocusRequester)
-                                    )
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                CurrentBucketPill(
-                                    bucket = effectiveBucket,
-                                    scheduledEpochDay = effectiveScheduledEpochDay,
-                                    onClick = {
-                                        applyParsedToManualDraft()
-                                        expandedRow = DetailAccordionRow.WHEN
-                                        if (stage == ComposerStage.MINI) {
-                                            onStageChange(ComposerStage.FULL)
-                                        }
-                                    }
-                                )
-                            }
-
-                            // Notes input aligned under title
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(start = 32.dp)
+                                    .statusBarsPadding()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
                             ) {
-                                if (notesText.isEmpty()) {
-                                    Text(
-                                        text = "Add notes...",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.7f)
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .align(Alignment.CenterStart)
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .clickable { onStageChange(ComposerStage.MINI) }
+                                ) {
+                                    Icon(
+                                        imageVector = TaskMasterIcons.ChevronLeft,
+                                        contentDescription = "Back",
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 }
-                                BasicTextField(
-                                    value = notesText,
-                                    onValueChange = { notesText = it },
-                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
-                                    ),
-                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                    maxLines = if (stage == ComposerStage.FULL) 5 else 2,
-                                    keyboardOptions = KeyboardOptions(
-                                        capitalization = KeyboardCapitalization.Sentences
-                                    ),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
 
-                            if (stage == ComposerStage.MINI && nlpSummaryText.isNotEmpty()) {
+                                Text(
+                                    text = "New Task",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.align(Alignment.Center)
+                                )
+
+                                val fullSaveInteraction = remember { MutableInteractionSource() }
+                                Button(
+                                    onClick = { commitSave() },
+                                    enabled = titleText.isNotBlank(),
+                                    shape = CircleShape,
+                                    interactionSource = fullSaveInteraction,
+                                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    ),
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .heightIn(min = 34.dp)
+                                        .pressScale(fullSaveInteraction, pressedScale = 0.94f)
+                                ) {
+                                    Text("Save", fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+
+                        // Shared Title + Notes Header (morphs smoothly into a matching elevated card in Stage 2)
+                        val titleCardHorizontalMargin by animateDpAsState(
+                            targetValue = if (visualStage == ComposerStage.FULL) 16.dp else 0.dp,
+                            animationSpec = TaskMasterMotion.emphasizedTween(280),
+                            label = "titleCardMarginH"
+                        )
+                        val titleCardBottomMargin by animateDpAsState(
+                            targetValue = if (visualStage == ComposerStage.FULL) 10.dp else 0.dp,
+                            animationSpec = TaskMasterMotion.emphasizedTween(280),
+                            label = "titleCardMarginB"
+                        )
+                        val titleCardCorner by animateDpAsState(
+                            targetValue = if (visualStage == ComposerStage.FULL) 18.dp else 0.dp,
+                            animationSpec = TaskMasterMotion.emphasizedTween(280),
+                            label = "titleCardCorner"
+                        )
+                        val titleCardBorderAlpha by animateFloatAsState(
+                            targetValue = if (visualStage == ComposerStage.FULL) 0.65f else 0f,
+                            animationSpec = TaskMasterMotion.emphasizedTween(240),
+                            label = "titleCardBorder"
+                        )
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(titleCardCorner),
+                            border = if (titleCardBorderAlpha > 0.02f) {
+                                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = titleCardBorderAlpha))
+                            } else {
+                                null
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = titleCardHorizontalMargin)
+                                .padding(bottom = titleCardBottomMargin)
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        horizontal = 16.dp,
+                                        vertical = if (stage == ComposerStage.FULL) 16.dp else 14.dp
+                                    )
+                            ) {
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    verticalAlignment = if (stage == ComposerStage.FULL) Alignment.Top else Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    val ringColor by animateColorAsState(
+                                        targetValue = if (effectivePriority == Priority.NONE) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            effectivePriority.displayColor()
+                                        },
+                                        animationSpec = TaskMasterMotion.emphasizedTween(180),
+                                        label = "composerRingColor"
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(top = if (stage == ComposerStage.FULL) 3.dp else 0.dp)
+                                            .size(20.dp)
+                                            .border(2.dp, ringColor, CircleShape)
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    val titleFontSize = if (stage == ComposerStage.FULL) 18.sp else 16.sp
+                                    val titleStyle = MaterialTheme.typography.bodyLarge.copy(
+                                        fontSize = titleFontSize,
+                                        lineHeight = if (stage == ComposerStage.FULL) 24.sp else 22.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        if (titleText.isEmpty()) {
+                                            Text(
+                                                text = "New To-Do...",
+                                                style = titleStyle,
+                                                color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.72f)
+                                            )
+                                        }
+                                        BasicTextField(
+                                            value = titleText,
+                                            onValueChange = { titleText = it },
+                                            textStyle = titleStyle.copy(
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            ),
+                                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                            visualTransformation = if (stage == ComposerStage.MINI) nlpVisualTransformation else VisualTransformation.None,
+                                            singleLine = stage != ComposerStage.FULL,
+                                            maxLines = if (stage == ComposerStage.FULL) 3 else 1,
+                                            keyboardOptions = KeyboardOptions(
+                                                capitalization = KeyboardCapitalization.Sentences,
+                                                imeAction = if (stage == ComposerStage.MINI) ImeAction.Done else ImeAction.Next
+                                            ),
+                                            keyboardActions = KeyboardActions(
+                                                onDone = {
+                                                    if (stage == ComposerStage.MINI && titleText.isNotBlank()) {
+                                                        commitSave()
+                                                    }
+                                                }
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .focusRequester(titleFocusRequester)
+                                        )
+                                    }
+                                    // Hide duplicate bucket pill in FULL stage since the 'When' row directly below shows it
+                                    if (stage == ComposerStage.MINI) {
+                                        Spacer(Modifier.width(8.dp))
+                                        CurrentBucketPill(
+                                            bucket = effectiveBucket,
+                                            scheduledEpochDay = effectiveScheduledEpochDay,
+                                            onClick = {
+                                                applyParsedToManualDraft()
+                                                expandedRow = DetailAccordionRow.WHEN
+                                                onStageChange(ComposerStage.FULL)
+                                            }
+                                        )
+                                    }
+                                }
+
+                                // Notes input aligned under title
+                                Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(start = 32.dp, top = 2.dp)
+                                        .padding(start = 32.dp)
                                 ) {
+                                    if (notesText.isEmpty()) {
+                                        Text(
+                                            text = "Add notes...",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.68f)
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = notesText,
+                                        onValueChange = { notesText = it },
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                                        ),
+                                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                        maxLines = if (stage == ComposerStage.FULL) 6 else 2,
+                                        keyboardOptions = KeyboardOptions(
+                                            capitalization = KeyboardCapitalization.Sentences
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+
+                                if (stage == ComposerStage.MINI && nlpSummaryText.isNotEmpty()) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 32.dp, top = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = nlpSummaryText,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = "Keep text",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.secondary,
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .clickable { nlpEnabled = false }
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                } else if (stage == ComposerStage.MINI && extraSummaryText.isNotEmpty()) {
                                     Text(
-                                        text = nlpSummaryText,
+                                        text = extraSummaryText,
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.primary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = "Keep text",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.secondary,
-                                        modifier = Modifier
-                                            .clip(CircleShape)
-                                            .clickable { nlpEnabled = false }
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        modifier = Modifier.padding(start = 32.dp, top = 2.dp)
                                     )
                                 }
-                            } else if (stage == ComposerStage.MINI && extraSummaryText.isNotEmpty()) {
-                                Text(
-                                    text = extraSummaryText,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(start = 32.dp, top = 2.dp)
-                                )
                             }
                         }
 
@@ -918,108 +1027,112 @@ fun AddTaskComposerOverlay(
                             ) {
                                 // Group 1: When · Deadline · Repeat
                                 GroupedDetailsCard {
-                                    val whenValue = buildString {
-                                        append(
-                                            scheduledEpochDay?.let { formatEpochDay(it) }
-                                                ?: selectedBucket.displayLabel()
-                                        )
-                                        scheduledTimeMinutes?.let { append(" · ${formatTimeMinutes(it)}") }
-                                    }
+                                    val whenValue = formatScheduleRangeSummary(
+                                        scheduleBucket = selectedBucket,
+                                        startEpochDay = scheduledEpochDay,
+                                        startTimeMinutes = scheduledTimeMinutes,
+                                        endEpochDay = endEpochDay,
+                                        endTimeMinutes = endTimeMinutes
+                                    )
+                                    val whenConfigured = scheduledEpochDay != null || scheduledTimeMinutes != null ||
+                                        endEpochDay != null || endTimeMinutes != null ||
+                                        selectedBucket == ScheduleBucket.TODAY ||
+                                        selectedBucket == ScheduleBucket.EVENING ||
+                                        selectedBucket == ScheduleBucket.SOMEDAY
                                     AccordionDetailRow(
                                         icon = bucketIcon(selectedBucket),
                                         iconTint = selectedBucket.accentColor(),
                                         label = "When",
                                         value = whenValue,
-                                        isConfigured = selectedBucket != ScheduleBucket.INBOX || scheduledEpochDay != null || scheduledTimeMinutes != null,
+                                        valueTint = selectedBucket.accentColor(),
+                                        isConfigured = whenConfigured,
                                         expanded = expandedRow == DetailAccordionRow.WHEN,
                                         onToggle = {
                                             expandedRow = if (expandedRow == DetailAccordionRow.WHEN) null else DetailAccordionRow.WHEN
                                         }
                                     ) {
-                                        val todayDay = LocalDate.now().toEpochDay()
-                                        val tomorrowDay = todayDay + 1
-                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            listOf(
-                                                ScheduleBucket.INBOX to null,
-                                                ScheduleBucket.TODAY to todayDay,
-                                                ScheduleBucket.EVENING to todayDay,
-                                                ScheduleBucket.SCHEDULED to tomorrowDay,
-                                                ScheduleBucket.ANYTIME to null,
-                                                ScheduleBucket.SOMEDAY to null
-                                            ).forEach { (bucket, day) ->
-                                                val label = if (bucket == ScheduleBucket.SCHEDULED) "Tomorrow" else bucket.displayLabel()
-                                                val selected = if (bucket == ScheduleBucket.SCHEDULED) {
-                                                    selectedBucket == ScheduleBucket.SCHEDULED && scheduledEpochDay == tomorrowDay
+                                        WhenStartEndSection(
+                                            startEpochDay = scheduledEpochDay,
+                                            startTimeMinutes = scheduledTimeMinutes,
+                                            endEpochDay = endEpochDay,
+                                            endTimeMinutes = endTimeMinutes,
+                                            onPickStartDate = { showScheduleDatePicker = true },
+                                            onPickStartTime = { showScheduleTimePicker = true },
+                                            onPickEndDate = { showEndDatePicker = true },
+                                            onPickEndTime = { showEndTimePicker = true },
+                                            onClearAll = {
+                                                scheduledEpochDay = null
+                                                scheduledTimeMinutes = null
+                                                endEpochDay = null
+                                                endTimeMinutes = null
+                                                selectedBucket = if (selectedAreaId != null || selectedProjectId != null) {
+                                                    ScheduleBucket.ANYTIME
                                                 } else {
-                                                    selectedBucket == bucket && (day == null || scheduledEpochDay == day)
+                                                    ScheduleBucket.INBOX
                                                 }
-                                                FilterChip(
-                                                    selected = selected,
-                                                    onClick = {
-                                                        selectedBucket = bucket
-                                                        scheduledEpochDay = day
-                                                    },
-                                                    label = { Text(label) }
-                                                )
                                             }
-                                        }
-                                        Spacer(Modifier.height(6.dp))
-                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            AssistChip(
-                                                onClick = { showScheduleDatePicker = true },
-                                                label = { Text(scheduledEpochDay?.let { "Date: ${formatEpochDay(it)}" } ?: "Pick Date") },
-                                                leadingIcon = { Icon(TaskMasterIcons.DateRange, null, Modifier.size(16.dp)) }
-                                            )
-                                            AssistChip(
-                                                onClick = { showScheduleTimePicker = true },
-                                                label = { Text(scheduledTimeMinutes?.let { formatTimeMinutes(it) } ?: "Set Time") },
-                                                leadingIcon = { Icon(TaskMasterIcons.Schedule, null, Modifier.size(16.dp)) }
-                                            )
-                                            if (scheduledTimeMinutes != null) {
-                                                AssistChip(
-                                                    onClick = { scheduledTimeMinutes = null },
-                                                    label = { Text("Clear time") }
-                                                )
-                                            }
-                                        }
+                                        )
                                     }
 
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    InsetRowDivider()
 
+                                    val deadlineValue = buildString {
+                                        val dDay = deadlineEpochDay
+                                        val dTime = deadlineTimeMinutes
+                                        when {
+                                            dDay != null -> {
+                                                append(formatEpochDay(dDay))
+                                                dTime?.let { append(" · ${formatTimeMinutes(it)}") }
+                                            }
+                                            dTime != null -> append("Today · ${formatTimeMinutes(dTime)}")
+                                            else -> append("None")
+                                        }
+                                    }
                                     AccordionDetailRow(
                                         icon = TaskMasterIcons.Event,
                                         iconTint = Things3DeadlineRed,
                                         label = "Deadline",
-                                        value = deadlineEpochDay?.let { formatEpochDay(it) } ?: "None",
-                                        isConfigured = deadlineEpochDay != null,
+                                        value = deadlineValue,
+                                        valueTint = Things3DeadlineRed,
+                                        isConfigured = deadlineEpochDay != null || deadlineTimeMinutes != null,
                                         expanded = expandedRow == DetailAccordionRow.DEADLINE,
                                         onToggle = {
                                             expandedRow = if (expandedRow == DetailAccordionRow.DEADLINE) null else DetailAccordionRow.DEADLINE
                                         }
                                     ) {
-                                        val todayDay = LocalDate.now().toEpochDay()
-                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            listOf(
-                                                "None" to null,
-                                                "Today" to todayDay,
-                                                "Tomorrow" to (todayDay + 1),
-                                                "Next Week" to (todayDay + 7)
-                                            ).forEach { (label, day) ->
-                                                FilterChip(
-                                                    selected = deadlineEpochDay == day,
-                                                    onClick = { deadlineEpochDay = day },
-                                                    label = { Text(label) }
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            ComposerActionPill(
+                                                label = deadlineEpochDay?.let { "Date: ${formatEpochDay(it)}" } ?: "Pick Date",
+                                                icon = TaskMasterIcons.DateRange,
+                                                tint = Things3DeadlineRed,
+                                                highlighted = deadlineEpochDay != null,
+                                                onClick = { showDeadlinePicker = true }
+                                            )
+                                            ComposerActionPill(
+                                                label = deadlineTimeMinutes?.let { formatTimeMinutes(it) } ?: "Set Time",
+                                                icon = TaskMasterIcons.Schedule,
+                                                tint = Things3DeadlineRed,
+                                                highlighted = deadlineTimeMinutes != null,
+                                                onClick = { showDeadlineTimePicker = true }
+                                            )
+                                            if (deadlineEpochDay != null || deadlineTimeMinutes != null) {
+                                                ComposerActionPill(
+                                                    label = "Clear",
+                                                    icon = TaskMasterIcons.Close,
+                                                    tint = MaterialTheme.colorScheme.secondary,
+                                                    onClick = {
+                                                        deadlineEpochDay = null
+                                                        deadlineTimeMinutes = null
+                                                    }
                                                 )
                                             }
-                                            AssistChip(
-                                                onClick = { showDeadlinePicker = true },
-                                                label = { Text("Pick Date") },
-                                                leadingIcon = { Icon(TaskMasterIcons.DateRange, null, Modifier.size(16.dp)) }
-                                            )
                                         }
                                     }
 
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    InsetRowDivider()
 
                                     val repeatSummary = if (!recurrenceRule.isRecurring) {
                                         "Off"
@@ -1033,20 +1146,26 @@ fun AddTaskComposerOverlay(
                                         iconTint = Things3EveningIndigo,
                                         label = "Repeat",
                                         value = repeatSummary,
+                                        valueTint = Things3EveningIndigo,
                                         isConfigured = recurrenceRule.isRecurring,
                                         expanded = expandedRow == DetailAccordionRow.REPEAT,
                                         onToggle = {
                                             expandedRow = if (expandedRow == DetailAccordionRow.REPEAT) null else DetailAccordionRow.REPEAT
                                         }
                                     ) {
-                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
                                             listOf(
                                                 RecurrenceMode.NONE to "Off",
                                                 RecurrenceMode.FIXED_SCHEDULE to "Fixed",
                                                 RecurrenceMode.AFTER_COMPLETION to "After Completion"
                                             ).forEach { (mode, label) ->
-                                                FilterChip(
+                                                ComposerPillChip(
+                                                    label = label,
                                                     selected = recurrenceRule.mode == mode,
+                                                    accentColor = Things3EveningIndigo,
                                                     onClick = {
                                                         recurrenceRule = if (mode == RecurrenceMode.NONE) {
                                                             RecurrenceRule()
@@ -1057,79 +1176,97 @@ fun AddTaskComposerOverlay(
                                                                 interval = recurrenceRule.interval.coerceAtLeast(1)
                                                             )
                                                         }
-                                                    },
-                                                    label = { Text(label) }
+                                                    }
                                                 )
                                             }
                                         }
                                         AnimatedVisibility(visible = recurrenceRule.mode != RecurrenceMode.NONE) {
                                             Column(
-                                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                                modifier = Modifier.padding(top = 8.dp)
+                                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                                modifier = Modifier.padding(top = 10.dp)
                                             ) {
-                                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
                                                     RecurrenceFrequency.entries.forEach { freq ->
-                                                        FilterChip(
+                                                        ComposerPillChip(
+                                                            label = freq.name.lowercase().replaceFirstChar { it.uppercase() },
                                                             selected = recurrenceRule.frequency == freq,
-                                                            onClick = { recurrenceRule = recurrenceRule.copy(frequency = freq) },
-                                                            label = { Text(freq.name.lowercase().replaceFirstChar { it.uppercase() }) }
+                                                            accentColor = Things3EveningIndigo,
+                                                            onClick = { recurrenceRule = recurrenceRule.copy(frequency = freq) }
                                                         )
                                                     }
                                                 }
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
                                                     Text(
                                                         text = "Every ${recurrenceRule.interval} ${intervalUnit(recurrenceRule.frequency, recurrenceRule.interval)}",
                                                         style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.Medium,
+                                                        color = MaterialTheme.colorScheme.onSurface,
                                                         modifier = Modifier.weight(1f)
                                                     )
-                                                    OutlinedButton(
+                                                    ComposerStepperButton(
+                                                        symbol = "−",
+                                                        enabled = recurrenceRule.interval > 1,
                                                         onClick = {
                                                             recurrenceRule = recurrenceRule.copy(
                                                                 interval = (recurrenceRule.interval - 1).coerceAtLeast(1)
                                                             )
-                                                        },
-                                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                                                    ) { Text("-") }
-                                                    Spacer(Modifier.width(6.dp))
-                                                    OutlinedButton(
+                                                        }
+                                                    )
+                                                    Spacer(Modifier.width(8.dp))
+                                                    ComposerStepperButton(
+                                                        symbol = "+",
+                                                        enabled = recurrenceRule.interval < 365,
                                                         onClick = {
                                                             recurrenceRule = recurrenceRule.copy(
                                                                 interval = (recurrenceRule.interval + 1).coerceAtMost(365)
                                                             )
-                                                        },
-                                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                                                    ) { Text("+") }
+                                                        }
+                                                    )
                                                 }
                                                 if (recurrenceRule.mode == RecurrenceMode.FIXED_SCHEDULE &&
                                                     recurrenceRule.frequency == RecurrenceFrequency.WEEKLY
                                                 ) {
-                                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                        DayOfWeek.entries.forEach { day ->
+                                                    Row(
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        appPrefs.startOfWeek.orderedDaysOfWeek().forEach { day ->
                                                             val picked = day in recurrenceRule.daysOfWeek
-                                                            FilterChip(
+                                                            WeekdayCircleBubble(
+                                                                letter = day.getDisplayName(TextStyle.NARROW, Locale.getDefault()),
                                                                 selected = picked,
+                                                                accentColor = Things3EveningIndigo,
                                                                 onClick = {
                                                                     val updated = if (picked) recurrenceRule.daysOfWeek - day else recurrenceRule.daysOfWeek + day
                                                                     recurrenceRule = recurrenceRule.copy(daysOfWeek = updated)
-                                                                },
-                                                                label = {
-                                                                    Text(day.getDisplayName(TextStyle.NARROW, Locale.getDefault()))
                                                                 }
                                                             )
                                                         }
                                                     }
                                                 }
-                                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                    AssistChip(
-                                                        onClick = { showRecurrenceEndPicker = true },
-                                                        label = {
-                                                            Text(recurrenceRule.endDateEpochDay?.let { "Ends ${formatEpochDay(it)}" } ?: "No end date")
-                                                        }
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    ComposerActionPill(
+                                                        label = recurrenceRule.endDateEpochDay?.let { "Ends ${formatEpochDay(it)}" } ?: "Set end date",
+                                                        icon = TaskMasterIcons.DateRange,
+                                                        tint = Things3EveningIndigo,
+                                                        highlighted = recurrenceRule.endDateEpochDay != null,
+                                                        onClick = { showRecurrenceEndPicker = true }
                                                     )
                                                     if (recurrenceRule.endDateEpochDay != null) {
-                                                        AssistChip(
-                                                            onClick = { recurrenceRule = recurrenceRule.copy(endDateEpochDay = null) },
-                                                            label = { Text("Clear end") }
+                                                        ComposerActionPill(
+                                                            label = "Clear end",
+                                                            icon = TaskMasterIcons.Close,
+                                                            tint = MaterialTheme.colorScheme.secondary,
+                                                            onClick = { recurrenceRule = recurrenceRule.copy(endDateEpochDay = null) }
                                                         )
                                                     }
                                                 }
@@ -1145,107 +1282,146 @@ fun AddTaskComposerOverlay(
                                         iconTint = selectedPriority.displayColor(),
                                         label = "Priority",
                                         value = selectedPriority.label,
+                                        valueTint = selectedPriority.displayColor(),
                                         isConfigured = selectedPriority != Priority.NONE,
                                         expanded = expandedRow == DetailAccordionRow.PRIORITY,
                                         onToggle = {
                                             expandedRow = if (expandedRow == DetailAccordionRow.PRIORITY) null else DetailAccordionRow.PRIORITY
                                         }
                                     ) {
-                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
                                             Priority.entries.forEach { priority ->
-                                                FilterChip(
+                                                ComposerPillChip(
+                                                    label = priority.label,
                                                     selected = selectedPriority == priority,
-                                                    onClick = { selectedPriority = priority },
-                                                    label = { Text(priority.label) },
-                                                    leadingIcon = {
-                                                        Icon(
-                                                            imageVector = priority.flagIcon(),
-                                                            contentDescription = null,
-                                                            tint = priority.displayColor(),
-                                                            modifier = Modifier.size(16.dp)
-                                                        )
-                                                    }
+                                                    accentColor = if (priority == Priority.NONE) MaterialTheme.colorScheme.primary else priority.displayColor(),
+                                                    leadingIcon = priority.flagIcon(),
+                                                    leadingIconTint = priority.displayColor(),
+                                                    onClick = { selectedPriority = priority }
                                                 )
                                             }
                                         }
                                     }
 
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    InsetRowDivider()
 
-                                    val belongsLabel = remember(selectedAreaId, selectedProjectId, selectedHeadingId, areas, projects, headingsForProject) {
+                                    val todayDay = LocalDate.now().toEpochDay()
+                                    val isInToday = selectedBucket == ScheduleBucket.TODAY ||
+                                        (scheduledEpochDay != null && scheduledEpochDay == todayDay)
+                                    val selectedProject = projects.find { it.id == selectedProjectId }
+                                    val selectedArea = areas.find { it.id == (selectedProject?.areaId ?: selectedAreaId) }
+                                    val hasAreaOrProject = selectedProject != null || selectedArea != null
+                                    val belongsLabel = remember(selectedAreaId, selectedProjectId, selectedHeadingId, isInToday, areas, projects, headingsForProject) {
                                         val proj = projects.find { it.id == selectedProjectId }
                                         val area = areas.find { it.id == (proj?.areaId ?: selectedAreaId) }
                                         val heading = headingsForProject.find { it.id == selectedHeadingId }
                                         when {
-                                            proj != null && heading != null -> "${proj.title} · ${heading.title}"
-                                            proj != null -> proj.title
-                                            area != null -> area.title
+                                            proj != null && heading != null -> "${proj.iconName?.let { "$it " } ?: ""}${proj.title} · ${heading.title}"
+                                            proj != null -> "${proj.iconName?.let { "$it " } ?: ""}${proj.title}"
+                                            area != null -> "${area.iconName?.let { "$it " } ?: ""}${area.title}"
+                                            isInToday -> "Today"
                                             else -> "Inbox"
                                         }
                                     }
+                                    val belongsAccent = when {
+                                        selectedProject != null -> selectedProject.resolvedColor()
+                                        selectedArea != null -> selectedArea.resolvedColor()
+                                        isInToday -> Things3TodayYellow
+                                        else -> Things3Blue
+                                    }
+                                    val belongsIcon = when {
+                                        selectedProject != null -> TaskMasterIcons.ViewAgenda
+                                        selectedArea != null -> TaskMasterIcons.Folder
+                                        isInToday -> TaskMasterIcons.Star
+                                        else -> TaskMasterIcons.Inbox
+                                    }
                                     AccordionDetailRow(
-                                        icon = TaskMasterIcons.Folder,
-                                        iconTint = Things3AnytimeTeal,
+                                        icon = belongsIcon,
+                                        iconTint = belongsAccent,
                                         label = "Belongs To",
                                         value = belongsLabel,
-                                        isConfigured = selectedAreaId != null || selectedProjectId != null,
+                                        valueTint = belongsAccent,
+                                        isConfigured = hasAreaOrProject || isInToday,
                                         expanded = expandedRow == DetailAccordionRow.BELONGS_TO,
                                         onToggle = {
                                             expandedRow = if (expandedRow == DetailAccordionRow.BELONGS_TO) null else DetailAccordionRow.BELONGS_TO
                                         }
                                     ) {
-                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            FilterChip(
-                                                selected = selectedAreaId == null && selectedProjectId == null,
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            ComposerPillChip(
+                                                label = "Inbox",
+                                                selected = !hasAreaOrProject && !isInToday,
+                                                accentColor = Things3Blue,
+                                                leadingIcon = TaskMasterIcons.Inbox,
+                                                leadingIconTint = Things3Blue,
                                                 onClick = {
                                                     selectedAreaId = null
                                                     selectedProjectId = null
                                                     selectedHeadingId = null
-                                                },
-                                                label = { Text("Inbox") }
+                                                    scheduledEpochDay = null
+                                                    scheduledTimeMinutes = null
+                                                    endEpochDay = null
+                                                    endTimeMinutes = null
+                                                    selectedBucket = ScheduleBucket.INBOX
+                                                }
                                             )
-                                            areas.forEach { area ->
-                                                FilterChip(
-                                                    selected = selectedAreaId == area.id && selectedProjectId == null,
-                                                    onClick = {
-                                                        selectedAreaId = area.id
-                                                        selectedProjectId = null
-                                                        selectedHeadingId = null
-                                                        if (selectedBucket == ScheduleBucket.INBOX) {
-                                                            selectedBucket = ScheduleBucket.ANYTIME
-                                                        }
-                                                    },
-                                                    label = { Text(area.title) }
-                                                )
-                                            }
-                                            projects.forEach { project ->
-                                                FilterChip(
-                                                    selected = selectedProjectId == project.id,
-                                                    onClick = {
-                                                        selectedProjectId = project.id
-                                                        selectedAreaId = project.areaId
-                                                        selectedHeadingId = null
-                                                        if (selectedBucket == ScheduleBucket.INBOX) {
-                                                            selectedBucket = ScheduleBucket.ANYTIME
-                                                        }
-                                                    },
-                                                    label = { Text(project.title) }
-                                                )
-                                            }
+                                            ComposerPillChip(
+                                                label = "Today",
+                                                selected = isInToday,
+                                                accentColor = Things3TodayYellow,
+                                                leadingIcon = TaskMasterIcons.Star,
+                                                leadingIconTint = Things3TodayYellow,
+                                                onClick = {
+                                                    selectedBucket = ScheduleBucket.TODAY
+                                                    scheduledEpochDay = todayDay
+                                                }
+                                            )
+                                            val areaProjectLabel = selectedProject?.let { "${it.iconName?.let { e -> "$e " } ?: ""}${it.title}" }
+                                                ?: selectedArea?.let { "${it.iconName?.let { e -> "$e " } ?: ""}${it.title}" }
+                                                ?: "Area / Project"
+                                            val areaProjectTint = selectedProject?.resolvedColor()
+                                                ?: selectedArea?.resolvedColor()
+                                                ?: Things3AnytimeTeal
+                                            val areaProjectIcon = if (selectedProject != null) TaskMasterIcons.ViewAgenda else TaskMasterIcons.Folder
+                                            ComposerPillChip(
+                                                label = areaProjectLabel,
+                                                selected = hasAreaOrProject,
+                                                accentColor = areaProjectTint,
+                                                leadingIcon = if (selectedProject?.iconName != null || (selectedProject == null && selectedArea?.iconName != null)) null else areaProjectIcon,
+                                                leadingIconTint = areaProjectTint,
+                                                onClick = { showAreaProjectPicker = true }
+                                            )
                                         }
                                         if (selectedProjectId != null && headingsForProject.isNotEmpty()) {
-                                            Spacer(Modifier.height(8.dp))
-                                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                FilterChip(
+                                            Spacer(Modifier.height(10.dp))
+                                            Text(
+                                                text = "Heading",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.secondary,
+                                                modifier = Modifier.padding(bottom = 6.dp)
+                                            )
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                ComposerPillChip(
+                                                    label = "No Heading",
                                                     selected = selectedHeadingId == null,
-                                                    onClick = { selectedHeadingId = null },
-                                                    label = { Text("No Heading") }
+                                                    accentColor = Things3Blue,
+                                                    onClick = { selectedHeadingId = null }
                                                 )
                                                 headingsForProject.forEach { heading ->
-                                                    FilterChip(
+                                                    ComposerPillChip(
+                                                        label = heading.title,
                                                         selected = selectedHeadingId == heading.id,
-                                                        onClick = { selectedHeadingId = heading.id },
-                                                        label = { Text(heading.title) }
+                                                        accentColor = Things3Blue,
+                                                        onClick = { selectedHeadingId = heading.id }
                                                     )
                                                 }
                                             }
@@ -1255,212 +1431,352 @@ fun AddTaskComposerOverlay(
 
                                 // Group 3: Reminder · Subtasks · Attachments
                                 GroupedDetailsCard {
+                                    val reminderSummary = when (draftReminders.size) {
+                                        0 -> "None"
+                                        1 -> formatMillisDateTime(draftReminders.first().triggerAtMillis)
+                                        else -> "${draftReminders.size} reminders"
+                                    }
                                     AccordionDetailRow(
                                         icon = TaskMasterIcons.NotificationsActive,
                                         iconTint = Things3SomedayAmber,
                                         label = "Reminder",
-                                        value = if (draftReminders.isEmpty()) "None" else "${draftReminders.size} set",
+                                        value = reminderSummary,
+                                        valueTint = Things3SomedayAmber,
                                         isConfigured = draftReminders.isNotEmpty(),
                                         expanded = expandedRow == DetailAccordionRow.REMINDER,
                                         onToggle = {
                                             expandedRow = if (expandedRow == DetailAccordionRow.REMINDER) null else DetailAccordionRow.REMINDER
                                         }
                                     ) {
-                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            AssistChip(
-                                                onClick = {
-                                                    draftReminders = draftReminders + DraftReminder(
-                                                        triggerAtMillis = System.currentTimeMillis() + 15 * 60_000L,
-                                                        offsetMinutesBefore = 15
-                                                    )
-                                                },
-                                                label = { Text("In 15m") }
-                                            )
-                                            AssistChip(
-                                                onClick = {
-                                                    draftReminders = draftReminders + DraftReminder(
-                                                        triggerAtMillis = System.currentTimeMillis() + 60 * 60_000L,
-                                                        offsetMinutesBefore = 60
-                                                    )
-                                                },
-                                                label = { Text("In 1h") }
-                                            )
-                                            AssistChip(
-                                                onClick = {
-                                                    val tomorrow9Am = LocalDateTime.of(
-                                                        LocalDate.now().plusDays(1),
-                                                        LocalTime.of(9, 0)
-                                                    ).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                                                    draftReminders = draftReminders + DraftReminder(tomorrow9Am, null)
-                                                },
-                                                label = { Text("Tomorrow 9 AM") }
-                                            )
-                                            AssistChip(
-                                                onClick = { showCustomReminderPicker = true },
-                                                label = { Text("Custom time") }
+                                        fun addReminderUnique(triggerMillis: Long, offsetBefore: Int?) {
+                                            if (draftReminders.none { kotlin.math.abs(it.triggerAtMillis - triggerMillis) < 30_000L }) {
+                                                draftReminders = draftReminders + DraftReminder(triggerMillis, offsetBefore)
+                                            }
+                                        }
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            val timeMins = scheduledTimeMinutes
+                                            if (timeMins != null) {
+                                                val baseDate = scheduledEpochDay?.let { LocalDate.ofEpochDay(it) } ?: LocalDate.now()
+                                                val baseDateTime = LocalDateTime.of(
+                                                    baseDate,
+                                                    LocalTime.of((timeMins / 60).coerceIn(0, 23), (timeMins % 60).coerceIn(0, 59))
+                                                )
+                                                ComposerActionPill(
+                                                    label = "At time",
+                                                    tint = Things3SomedayAmber,
+                                                    onClick = {
+                                                        val ms = baseDateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                                                        addReminderUnique(ms, 0)
+                                                    }
+                                                )
+                                                ComposerActionPill(
+                                                    label = "15m before",
+                                                    tint = Things3SomedayAmber,
+                                                    onClick = {
+                                                        val ms = baseDateTime.minusMinutes(15).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                                                        addReminderUnique(ms, 15)
+                                                    }
+                                                )
+                                                ComposerActionPill(
+                                                    label = "1h before",
+                                                    tint = Things3SomedayAmber,
+                                                    onClick = {
+                                                        val ms = baseDateTime.minusHours(1).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                                                        addReminderUnique(ms, 60)
+                                                    }
+                                                )
+                                            } else {
+                                                ComposerActionPill(
+                                                    label = "In 15m",
+                                                    tint = Things3SomedayAmber,
+                                                    onClick = {
+                                                        addReminderUnique(System.currentTimeMillis() + 15 * 60_000L, null)
+                                                    }
+                                                )
+                                                ComposerActionPill(
+                                                    label = "In 1h",
+                                                    tint = Things3SomedayAmber,
+                                                    onClick = {
+                                                        addReminderUnique(System.currentTimeMillis() + 60 * 60_000L, null)
+                                                    }
+                                                )
+                                                ComposerActionPill(
+                                                    label = "Tomorrow 9 AM",
+                                                    tint = Things3SomedayAmber,
+                                                    onClick = {
+                                                        val tomorrow9Am = LocalDateTime.of(
+                                                            LocalDate.now().plusDays(1),
+                                                            LocalTime.of(9, 0)
+                                                        ).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                                                        addReminderUnique(tomorrow9Am, null)
+                                                    }
+                                                )
+                                            }
+                                            ComposerActionPill(
+                                                label = "Pick Date & Time",
+                                                icon = TaskMasterIcons.DateRange,
+                                                tint = Things3SomedayAmber,
+                                                onClick = { showCustomReminderPicker = true }
                                             )
                                         }
-                                        draftReminders.forEachIndexed { idx, reminder ->
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(top = 6.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = TaskMasterIcons.NotificationsActive,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                                Spacer(Modifier.width(8.dp))
-                                                Text(
-                                                    text = formatMillisDateTime(reminder.triggerAtMillis),
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                                AnimatedIconButton(
-                                                    onClick = { draftReminders = draftReminders.filterIndexed { i, _ -> i != idx } },
-                                                    modifier = Modifier.size(28.dp)
-                                                ) {
-                                                    Icon(TaskMasterIcons.Close, contentDescription = "Remove reminder", modifier = Modifier.size(16.dp))
+                                        if (draftReminders.isNotEmpty()) {
+                                            Spacer(Modifier.height(10.dp))
+                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                draftReminders.forEachIndexed { idx, reminder ->
+                                                    Surface(
+                                                        color = MaterialTheme.colorScheme.surface,
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = TaskMasterIcons.NotificationsActive,
+                                                                contentDescription = null,
+                                                                tint = Things3SomedayAmber,
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
+                                                            Spacer(Modifier.width(8.dp))
+                                                            Text(
+                                                                text = formatMillisDateTime(reminder.triggerAtMillis),
+                                                                style = MaterialTheme.typography.bodyMedium,
+                                                                color = MaterialTheme.colorScheme.onSurface,
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                            AnimatedIconButton(
+                                                                onClick = { draftReminders = draftReminders.filterIndexed { i, _ -> i != idx } },
+                                                                modifier = Modifier.size(26.dp)
+                                                            ) {
+                                                                Icon(
+                                                                    TaskMasterIcons.Close,
+                                                                    contentDescription = "Remove reminder",
+                                                                    tint = MaterialTheme.colorScheme.secondary,
+                                                                    modifier = Modifier.size(15.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
                                     }
 
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    InsetRowDivider()
 
                                     AccordionDetailRow(
                                         icon = TaskMasterIcons.Checklist,
                                         iconTint = Things3Blue,
                                         label = "Subtasks",
                                         value = if (draftSubtasks.isEmpty()) "Add" else "${draftSubtasks.size} items",
+                                        valueTint = Things3Blue,
                                         isConfigured = draftSubtasks.isNotEmpty(),
                                         expanded = expandedRow == DetailAccordionRow.SUBTASKS,
                                         onToggle = {
                                             expandedRow = if (expandedRow == DetailAccordionRow.SUBTASKS) null else DetailAccordionRow.SUBTASKS
                                         }
                                     ) {
-                                        draftSubtasks.forEachIndexed { idx, sub ->
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(vertical = 2.dp)
+                                        if (draftSubtasks.isNotEmpty()) {
+                                            Column(
+                                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                modifier = Modifier.padding(bottom = 8.dp)
                                             ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(14.dp)
-                                                        .border(1.5.dp, MaterialTheme.colorScheme.secondary, CircleShape)
-                                                )
-                                                Spacer(Modifier.width(8.dp))
-                                                Text(
-                                                    text = sub,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                                AnimatedIconButton(
-                                                    onClick = { draftSubtasks = draftSubtasks.filterIndexed { i, _ -> i != idx } },
-                                                    modifier = Modifier.size(28.dp)
-                                                ) {
-                                                    Icon(TaskMasterIcons.Close, contentDescription = "Remove subtask", modifier = Modifier.size(16.dp))
+                                                draftSubtasks.forEachIndexed { idx, sub ->
+                                                    Surface(
+                                                        color = MaterialTheme.colorScheme.surface,
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                                        ) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(14.dp)
+                                                                    .border(1.6.dp, Things3Blue.copy(alpha = 0.75f), CircleShape)
+                                                            )
+                                                            Spacer(Modifier.width(10.dp))
+                                                            Text(
+                                                                text = sub,
+                                                                style = MaterialTheme.typography.bodyMedium,
+                                                                color = MaterialTheme.colorScheme.onSurface,
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                            AnimatedIconButton(
+                                                                onClick = { draftSubtasks = draftSubtasks.filterIndexed { i, _ -> i != idx } },
+                                                                modifier = Modifier.size(26.dp)
+                                                            ) {
+                                                                Icon(
+                                                                    TaskMasterIcons.Close,
+                                                                    contentDescription = "Remove subtask",
+                                                                    tint = MaterialTheme.colorScheme.secondary,
+                                                                    modifier = Modifier.size(15.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.padding(top = 6.dp)
+                                        // Clean rounded inline input (replaces heavy M3 OutlinedTextField)
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surface,
+                                            shape = RoundedCornerShape(12.dp),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
+                                            modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            OutlinedTextField(
-                                                value = newSubtaskInput,
-                                                onValueChange = { newSubtaskInput = it },
-                                                placeholder = { Text("New subtask") },
-                                                singleLine = true,
-                                                keyboardOptions = KeyboardOptions(
-                                                    capitalization = KeyboardCapitalization.Sentences,
-                                                    imeAction = ImeAction.Done
-                                                ),
-                                                keyboardActions = KeyboardActions(
-                                                    onDone = {
-                                                        if (newSubtaskInput.isNotBlank()) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
+                                            ) {
+                                                Box(modifier = Modifier.weight(1f)) {
+                                                    if (newSubtaskInput.isEmpty()) {
+                                                        Text(
+                                                            text = "Add a subtask...",
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.7f)
+                                                        )
+                                                    }
+                                                    BasicTextField(
+                                                        value = newSubtaskInput,
+                                                        onValueChange = { newSubtaskInput = it },
+                                                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                                            color = MaterialTheme.colorScheme.onSurface
+                                                        ),
+                                                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                                        singleLine = true,
+                                                        keyboardOptions = KeyboardOptions(
+                                                            capitalization = KeyboardCapitalization.Sentences,
+                                                            imeAction = ImeAction.Done
+                                                        ),
+                                                        keyboardActions = KeyboardActions(
+                                                            onDone = {
+                                                                if (newSubtaskInput.isNotBlank()) {
+                                                                    draftSubtasks = draftSubtasks + newSubtaskInput.trim()
+                                                                    newSubtaskInput = ""
+                                                                }
+                                                            }
+                                                        ),
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    )
+                                                }
+                                                Spacer(Modifier.width(8.dp))
+                                                val canAdd = newSubtaskInput.isNotBlank()
+                                                val addBg by animateColorAsState(
+                                                    targetValue = if (canAdd) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                                                    animationSpec = TaskMasterMotion.emphasizedTween(160),
+                                                    label = "subtaskAddBg"
+                                                )
+                                                val addTint by animateColorAsState(
+                                                    targetValue = if (canAdd) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.secondary,
+                                                    animationSpec = TaskMasterMotion.emphasizedTween(160),
+                                                    label = "subtaskAddTint"
+                                                )
+                                                Box(
+                                                    contentAlignment = Alignment.Center,
+                                                    modifier = Modifier
+                                                        .size(28.dp)
+                                                        .clip(CircleShape)
+                                                        .background(addBg)
+                                                        .clickable(enabled = canAdd) {
                                                             draftSubtasks = draftSubtasks + newSubtaskInput.trim()
                                                             newSubtaskInput = ""
                                                         }
-                                                    }
-                                                ),
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            Spacer(Modifier.width(6.dp))
-                                            AnimatedIconButton(
-                                                onClick = {
-                                                    if (newSubtaskInput.isNotBlank()) {
-                                                        draftSubtasks = draftSubtasks + newSubtaskInput.trim()
-                                                        newSubtaskInput = ""
-                                                    }
+                                                ) {
+                                                    Icon(
+                                                        imageVector = TaskMasterIcons.Add,
+                                                        contentDescription = "Add subtask",
+                                                        tint = addTint,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
                                                 }
-                                            ) {
-                                                Icon(TaskMasterIcons.Add, contentDescription = "Add subtask")
                                             }
                                         }
                                     }
 
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    InsetRowDivider()
 
                                     AccordionDetailRow(
                                         icon = TaskMasterIcons.AttachFile,
                                         iconTint = MaterialTheme.colorScheme.secondary,
                                         label = "Attachments",
                                         value = if (draftAttachments.isEmpty()) "File / Link" else "${draftAttachments.size} added",
+                                        valueTint = MaterialTheme.colorScheme.primary,
                                         isConfigured = draftAttachments.isNotEmpty(),
                                         expanded = expandedRow == DetailAccordionRow.ATTACHMENTS,
                                         onToggle = {
                                             expandedRow = if (expandedRow == DetailAccordionRow.ATTACHMENTS) null else DetailAccordionRow.ATTACHMENTS
                                         }
                                     ) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            OutlinedButton(onClick = { openDocumentLauncher.launch(arrayOf("*/*")) }) {
-                                                Icon(TaskMasterIcons.AttachFile, null, Modifier.size(16.dp))
-                                                Spacer(Modifier.width(6.dp))
-                                                Text("Add File")
-                                            }
-                                            OutlinedButton(onClick = { showLinkDialog = true }) {
-                                                Icon(TaskMasterIcons.Link, null, Modifier.size(16.dp))
-                                                Spacer(Modifier.width(6.dp))
-                                                Text("Add Link")
-                                            }
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            ComposerActionPill(
+                                                label = "Add File",
+                                                icon = TaskMasterIcons.AttachFile,
+                                                onClick = { openDocumentLauncher.launch(arrayOf("*/*")) }
+                                            )
+                                            ComposerActionPill(
+                                                label = "Add Link",
+                                                icon = TaskMasterIcons.Link,
+                                                onClick = { showLinkDialog = true }
+                                            )
                                         }
-                                        draftAttachments.forEachIndexed { idx, att ->
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(top = 6.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = when (att.type) {
-                                                        AttachmentType.IMAGE -> TaskMasterIcons.Image
-                                                        AttachmentType.AUDIO -> TaskMasterIcons.AudioFile
-                                                        AttachmentType.LINK -> TaskMasterIcons.Link
-                                                        AttachmentType.FILE -> TaskMasterIcons.AttachFile
-                                                    },
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                                Spacer(Modifier.width(8.dp))
-                                                Text(
-                                                    text = att.displayName,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                                AnimatedIconButton(
-                                                    onClick = { draftAttachments = draftAttachments.filterIndexed { i, _ -> i != idx } },
-                                                    modifier = Modifier.size(28.dp)
-                                                ) {
-                                                    Icon(TaskMasterIcons.Close, contentDescription = "Remove attachment", modifier = Modifier.size(16.dp))
+                                        if (draftAttachments.isNotEmpty()) {
+                                            Spacer(Modifier.height(10.dp))
+                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                draftAttachments.forEachIndexed { idx, att ->
+                                                    Surface(
+                                                        color = MaterialTheme.colorScheme.surface,
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = when (att.type) {
+                                                                    AttachmentType.IMAGE -> TaskMasterIcons.Image
+                                                                    AttachmentType.AUDIO -> TaskMasterIcons.AudioFile
+                                                                    AttachmentType.LINK -> TaskMasterIcons.Link
+                                                                    AttachmentType.FILE -> TaskMasterIcons.AttachFile
+                                                                },
+                                                                contentDescription = null,
+                                                                tint = MaterialTheme.colorScheme.primary,
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
+                                                            Spacer(Modifier.width(8.dp))
+                                                            Text(
+                                                                text = att.displayName,
+                                                                style = MaterialTheme.typography.bodyMedium,
+                                                                color = MaterialTheme.colorScheme.onSurface,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                            AnimatedIconButton(
+                                                                onClick = { draftAttachments = draftAttachments.filterIndexed { i, _ -> i != idx } },
+                                                                modifier = Modifier.size(26.dp)
+                                                            ) {
+                                                                Icon(
+                                                                    TaskMasterIcons.Close,
+                                                                    contentDescription = "Remove attachment",
+                                                                    tint = MaterialTheme.colorScheme.secondary,
+                                                                    modifier = Modifier.size(15.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -1557,8 +1873,68 @@ fun AddTaskComposerOverlay(
                 if (pickedDay != null) {
                     val today = LocalDate.now().toEpochDay()
                     selectedBucket = if (pickedDay <= today) ScheduleBucket.TODAY else ScheduleBucket.SCHEDULED
+                    if (endEpochDay != null && endEpochDay!! < pickedDay) {
+                        endEpochDay = pickedDay
+                    }
+                } else {
+                    scheduledTimeMinutes = null
+                    endEpochDay = null
+                    endTimeMinutes = null
+                    selectedBucket = if (selectedAreaId != null || selectedProjectId != null) {
+                        ScheduleBucket.ANYTIME
+                    } else {
+                        ScheduleBucket.INBOX
+                    }
                 }
                 showScheduleDatePicker = false
+            }
+        )
+    }
+
+    if (showEndDatePicker) {
+        TaskDatePickerDialog(
+            initialSelectedEpochDay = endEpochDay ?: scheduledEpochDay,
+            onDismiss = { showEndDatePicker = false },
+            onConfirm = { pickedDay ->
+                if (pickedDay == null) {
+                    endEpochDay = null
+                    endTimeMinutes = null
+                } else {
+                    val today = LocalDate.now().toEpochDay()
+                    val startDay = scheduledEpochDay ?: minOf(today, pickedDay).also {
+                        scheduledEpochDay = it
+                        selectedBucket = if (it <= today) ScheduleBucket.TODAY else ScheduleBucket.SCHEDULED
+                    }
+                    endEpochDay = maxOf(pickedDay, startDay)
+                }
+                showEndDatePicker = false
+            }
+        )
+    }
+
+    if (showEndTimePicker) {
+        val defaultEnd = scheduledTimeMinutes?.let { (it + 60) % (24 * 60) } ?: (17 * 60)
+        val initialMinutes = endTimeMinutes ?: defaultEnd
+        SimpleTimePickerDialog(
+            initialHour = initialMinutes / 60,
+            initialMinute = initialMinutes % 60,
+            onDismiss = { showEndTimePicker = false },
+            onConfirm = { hour, minute ->
+                val today = LocalDate.now().toEpochDay()
+                val endMins = hour * 60 + minute
+                val startDay = scheduledEpochDay ?: today.also {
+                    scheduledEpochDay = it
+                    selectedBucket = ScheduleBucket.TODAY
+                }
+                val baseEndDay = endEpochDay ?: startDay
+                val startMins = scheduledTimeMinutes
+                endEpochDay = if (startMins != null && baseEndDay == startDay && endMins < startMins) {
+                    startDay + 1
+                } else {
+                    baseEndDay
+                }
+                endTimeMinutes = endMins
+                showEndTimePicker = false
             }
         )
     }
@@ -1569,7 +1945,31 @@ fun AddTaskComposerOverlay(
             onDismiss = { showDeadlinePicker = false },
             onConfirm = { pickedDay ->
                 deadlineEpochDay = pickedDay
+                if (pickedDay == null) {
+                    deadlineTimeMinutes = null
+                }
                 showDeadlinePicker = false
+            }
+        )
+    }
+
+    if (showDeadlineTimePicker) {
+        val initialMinutes = deadlineTimeMinutes ?: (17 * 60)
+        SimpleTimePickerDialog(
+            initialHour = initialMinutes / 60,
+            initialMinute = initialMinutes % 60,
+            onDismiss = { showDeadlineTimePicker = false },
+            onConfirm = { hour, minute ->
+                val todayDay = LocalDate.now().toEpochDay()
+                deadlineTimeMinutes = hour * 60 + minute
+                if (deadlineEpochDay == null) {
+                    deadlineEpochDay = todayDay
+                    if (scheduledEpochDay == null) {
+                        scheduledEpochDay = todayDay
+                        selectedBucket = ScheduleBucket.TODAY
+                    }
+                }
+                showDeadlineTimePicker = false
             }
         )
     }
@@ -1592,28 +1992,66 @@ fun AddTaskComposerOverlay(
             initialMinute = initialMinutes % 60,
             onDismiss = { showScheduleTimePicker = false },
             onConfirm = { hour, minute ->
-                scheduledTimeMinutes = hour * 60 + minute
+                val startMins = hour * 60 + minute
+                scheduledTimeMinutes = startMins
+                val startDay = scheduledEpochDay ?: LocalDate.now().toEpochDay().also {
+                    scheduledEpochDay = it
+                    selectedBucket = ScheduleBucket.TODAY
+                }
+                if (endTimeMinutes != null && (endEpochDay == null || endEpochDay == startDay) && endTimeMinutes!! < startMins) {
+                    endEpochDay = startDay + 1
+                }
                 showScheduleTimePicker = false
             }
         )
     }
 
     if (showCustomReminderPicker) {
-        val nowPlus1 = LocalTime.now().plusHours(1)
-        SimpleTimePickerDialog(
-            initialHour = nowPlus1.hour,
-            initialMinute = nowPlus1.minute,
+        CustomReminderDateTimePicker(
+            initialEpochDay = scheduledEpochDay ?: deadlineEpochDay,
             onDismiss = { showCustomReminderPicker = false },
-            onConfirm = { hour, minute ->
-                val baseDate = scheduledEpochDay?.let { LocalDate.ofEpochDay(it) } ?: LocalDate.now()
-                var candidate = LocalDateTime.of(baseDate, LocalTime.of(hour, minute))
-                if (candidate.isBefore(LocalDateTime.now())) {
-                    candidate = candidate.plusDays(1)
+            onConfirm = { triggerMillis ->
+                if (draftReminders.none { kotlin.math.abs(it.triggerAtMillis - triggerMillis) < 30_000L }) {
+                    draftReminders = draftReminders + DraftReminder(triggerMillis, null)
                 }
-                val triggerMillis = candidate.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                draftReminders = draftReminders + DraftReminder(triggerMillis, null)
                 showCustomReminderPicker = false
             }
+        )
+    }
+
+    if (showAreaProjectPicker) {
+        AreaProjectPickerSheet(
+            areas = areas,
+            projects = projects,
+            selectedAreaId = selectedAreaId,
+            selectedProjectId = selectedProjectId,
+            onSelectNone = {
+                selectedAreaId = null
+                selectedProjectId = null
+                selectedHeadingId = null
+                if (selectedBucket == ScheduleBucket.ANYTIME) {
+                    selectedBucket = ScheduleBucket.INBOX
+                }
+            },
+            onSelectArea = { areaId ->
+                selectedAreaId = areaId
+                selectedProjectId = null
+                selectedHeadingId = null
+                if (selectedBucket == ScheduleBucket.INBOX) {
+                    selectedBucket = ScheduleBucket.ANYTIME
+                }
+            },
+            onSelectProject = { projectId, areaId ->
+                selectedProjectId = projectId
+                selectedAreaId = areaId
+                selectedHeadingId = null
+                if (selectedBucket == ScheduleBucket.INBOX) {
+                    selectedBucket = ScheduleBucket.ANYTIME
+                }
+            },
+            onCreateArea = onCreateArea,
+            onCreateProject = onCreateProject,
+            onDismiss = { showAreaProjectPicker = false }
         )
     }
 
@@ -1701,98 +2139,4 @@ private fun CurrentBucketPill(
             )
         }
     }
-}
-
-@Composable
-private fun GroupedDetailsCard(
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.fillMaxWidth(), content = content)
-    }
-}
-
-@Composable
-private fun AccordionDetailRow(
-    icon: ImageVector,
-    iconTint: Color,
-    label: String,
-    value: String,
-    isConfigured: Boolean,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    expandedContent: @Composable ColumnScope.() -> Unit
-) {
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = TaskMasterMotion.emphasizedTween(220),
-        label = "accordionChevron"
-    )
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onToggle)
-                .padding(horizontal = 14.dp, vertical = 13.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (isConfigured) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.width(4.dp))
-            Icon(
-                imageVector = TaskMasterIcons.ExpandMore,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.secondary,
-                modifier = Modifier
-                    .size(18.dp)
-                    .graphicsLayer { rotationZ = chevronRotation }
-            )
-        }
-        AnimatedVisibility(
-            visible = expanded,
-            enter = expandVertically(TaskMasterMotion.emphasizedTween(240)) + fadeIn(),
-            exit = shrinkVertically(TaskMasterMotion.emphasizedTween(180)) + fadeOut()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                content = expandedContent
-            )
-        }
-    }
-}
-
-private fun bucketIcon(bucket: ScheduleBucket): ImageVector = when (bucket) {
-    ScheduleBucket.INBOX -> TaskMasterIcons.Inbox
-    ScheduleBucket.TODAY -> TaskMasterIcons.Star
-    ScheduleBucket.EVENING -> TaskMasterIcons.NightsStay
-    ScheduleBucket.SCHEDULED -> TaskMasterIcons.DateRange
-    ScheduleBucket.ANYTIME -> TaskMasterIcons.Layers
-    ScheduleBucket.SOMEDAY -> TaskMasterIcons.Archive
 }

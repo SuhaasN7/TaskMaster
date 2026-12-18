@@ -339,7 +339,7 @@ internal class FakeTimeSessionDao : TimeSessionDao {
             .maxByOrNull { it.startedAtMillis }
     override fun getTotalTrackedSecondsForTask(taskId: Long): Flow<Int> = flowOf(0)
     override fun getSessionsInRange(startMillis: Long, endMillis: Long): Flow<List<TimeSessionEntity>> =
-        flowOf(emptyList())
+        items.map { list -> list.filter { it.startedAtMillis in startMillis..endMillis } }
     override suspend fun insertSession(session: TimeSessionEntity): Long {
         val assigned = if (session.id == 0L) session.copy(id = nextId++) else session
         items.value = items.value.filterNot { it.id == assigned.id } + assigned

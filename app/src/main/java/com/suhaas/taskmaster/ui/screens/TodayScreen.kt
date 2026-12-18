@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.items
 import com.suhaas.taskmaster.ui.icons.TaskMasterIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -21,8 +20,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.suhaas.taskmaster.domain.model.ScheduleBucket
 import com.suhaas.taskmaster.domain.model.Task
-import com.suhaas.taskmaster.ui.components.SwipeableTaskRow
-import com.suhaas.taskmaster.ui.theme.TaskMasterMotion
+import com.suhaas.taskmaster.ui.components.TaskListSection
 import com.suhaas.taskmaster.ui.theme.Things3EveningIndigo
 import com.suhaas.taskmaster.ui.theme.Things3TodayYellow
 import java.time.LocalDate
@@ -50,6 +48,9 @@ fun TodayScreen(
         areas = areas,
         projects = projects,
         headingsProvider = viewModel::headingsForProject,
+        onCreateArea = { title, cb -> viewModel.addArea(title, onCreated = cb) },
+        onCreateProject = { title, areaId, cb -> viewModel.addProject(title, areaId, onCreated = cb) },
+        onReorderTasks = viewModel::reorderTasks,
         defaultBucket = ScheduleBucket.TODAY,
         onMenuClick = onMenuClick,
         onTaskClick = onOpenTask,
@@ -72,69 +73,45 @@ fun TodayScreen(
                 )
             )
         },
-        customListContent = { filteredTasks ->
+        sectionsProvider = if (eveningTasks.isEmpty()) null else { filteredTasks ->
             val dayItems = filteredTasks.filter { it.scheduleBucket != ScheduleBucket.EVENING }
             val eveningItems = filteredTasks.filter { it.scheduleBucket == ScheduleBucket.EVENING }
-
-            items(
-                items = dayItems,
-                key = { it.id },
-                contentType = { "task" }
-            ) { task ->
-                SwipeableTaskRow(
-                    task = task,
-                    onTaskClick = { onOpenTask(task) },
-                    onToggleComplete = { viewModel.toggleComplete(task) },
-                    onSelectPriority = { priority -> viewModel.setPriority(task, priority) },
-                    onStartFocus = { onStartTaskFocus(task) },
-                    onDelete = { viewModel.deleteTask(task) },
-                    modifier = Modifier.animateItem(
-                        fadeInSpec = TaskMasterMotion.emphasizedTween(220),
-                        placementSpec = TaskMasterMotion.ItemPlacementSpring,
-                        fadeOutSpec = TaskMasterMotion.emphasizedTween(180)
+            buildList {
+                if (dayItems.isNotEmpty()) {
+                    add(
+                        TaskListSection(
+                            id = "today_day",
+                            tasks = dayItems,
+                            onReorderSection = viewModel::reorderTasks
+                        )
                     )
-                )
-            }
-
-            if (eveningItems.isNotEmpty()) {
-                item(key = "evening_header", contentType = "header") {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .animateItem()
-                            .padding(top = 18.dp, bottom = 6.dp, start = 4.dp)
-                    ) {
-                        Icon(
-                            imageVector = TaskMasterIcons.NightsStay,
-                            contentDescription = null,
-                            tint = Things3EveningIndigo,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "This Evening",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Things3EveningIndigo
-                        )
-                    }
                 }
-                items(
-                    items = eveningItems,
-                    key = { it.id },
-                    contentType = { "task" }
-                ) { task ->
-                    SwipeableTaskRow(
-                        task = task,
-                        onTaskClick = { onOpenTask(task) },
-                        onToggleComplete = { viewModel.toggleComplete(task) },
-                        onSelectPriority = { priority -> viewModel.setPriority(task, priority) },
-                        onStartFocus = { onStartTaskFocus(task) },
-                        onDelete = { viewModel.deleteTask(task) },
-                        modifier = Modifier.animateItem(
-                            fadeInSpec = TaskMasterMotion.emphasizedTween(220),
-                            placementSpec = TaskMasterMotion.ItemPlacementSpring,
-                            fadeOutSpec = TaskMasterMotion.emphasizedTween(180)
+                if (eveningItems.isNotEmpty()) {
+                    add(
+                        TaskListSection(
+                            id = "today_evening",
+                            tasks = eveningItems,
+                            onReorderSection = viewModel::reorderTasks,
+                            header = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(top = 18.dp, bottom = 6.dp, start = 4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = TaskMasterIcons.NightsStay,
+                                        contentDescription = null,
+                                        tint = Things3EveningIndigo,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "This Evening",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Things3EveningIndigo
+                                    )
+                                }
+                            }
                         )
                     )
                 }
