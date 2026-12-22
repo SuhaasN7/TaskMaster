@@ -1,6 +1,6 @@
 # TaskMaster — Project Handoff & v2 Roadmap
 
-## 1. Current Baseline (Phase 2 Complete on `origin/master`)
+## 1. Current Baseline (Commit `6ce6302` — Phase 2 Complete on `origin/master`)
 - **Stack**: Kotlin 2.1, Jetpack Compose + Material 3, Jetpack Glance 1.1.1, Room (schema `v7`, exported `3.json`–`7.json`), Hilt 2.55, `minSdk = 26`, `targetSdk/compileSdk = 35`.
 - **Package**: `com.suhaas.taskmaster` (100% offline-first Things 3–inspired Android task manager & focus timer).
 - **Tests**: 46 / 46 unit tests passing.
@@ -20,7 +20,7 @@
   - Always preview changes live on the emulator first (`./gradlew testDebugUnitTest installDebug --no-configuration-cache`).
   - **Do NOT commit, push, or package/share an APK** until the user explicitly asks.
   - Always pass `--no-configuration-cache` to Gradle (AGP 8.7.3 + Gradle 9.4.1).
-  - Local environment: `JAVA_HOME=/home/sai/Apps/android-studio/jbr`, `ANDROID_HOME=/home/sai/Android/Sdk`, AVD `Medium_Phone_API_37.0`.
+  - Local environment (check paths after OS switch to Linux Mint): JDK 17+ (`JAVA_HOME`, e.g. Android Studio's `jbr`), Android SDK (`ANDROID_HOME`, `compileSdk = 35`, `minSdk = 26`), and an AVD (previously `Medium_Phone_API_37.0`).
 - **Design & Scope Guardrails**:
   - Keep UI clean, borderless, simple, and free of heavy drop shadows or pill outlines.
   - Preserve compact screen density (Tight Floating Cards, `6.dp` normal / `4.dp` compact gap).
