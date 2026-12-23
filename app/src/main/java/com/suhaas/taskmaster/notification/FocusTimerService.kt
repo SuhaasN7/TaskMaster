@@ -129,7 +129,8 @@ class FocusTimerService : Service() {
         val remainingMillis = session.remainingMillis(now)
         if (remainingMillis != null) {
             completionJob = serviceScope.launch {
-                delay(remainingMillis)
+                // Slight cushion so foreground ViewModel handles completion first without double chime.
+                delay(remainingMillis + 350L)
                 val latest = repository.getActiveTimeSessionOnce()
                 if (latest != null && latest.id == session.id && latest.status == TimeSessionStatus.RUNNING) {
                     finishPomodoro(latest, resolvedTitle)

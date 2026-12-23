@@ -16,6 +16,7 @@ import com.suhaas.taskmaster.domain.model.AppThemeMode
 import com.suhaas.taskmaster.domain.model.AttachmentType
 import com.suhaas.taskmaster.domain.model.CompletionSoundStyle
 import com.suhaas.taskmaster.domain.model.DefaultStartScreen
+import com.suhaas.taskmaster.domain.model.FocusTimerStyle
 import com.suhaas.taskmaster.domain.model.PomodoroPhase
 import com.suhaas.taskmaster.domain.model.RecurrenceFrequency
 import com.suhaas.taskmaster.domain.model.RecurrenceMode
@@ -137,7 +138,11 @@ class TaskMasterBackupManager @Inject constructor(
             if (timeSessions.isNotEmpty()) backupDao.insertTimeSessions(timeSessions)
         }
 
-        restoredPrefs?.let { preferencesRepository.saveAll(it) }
+        restoredPrefs?.let {
+            preferencesRepository.saveAll(
+                it.copy(hasSeenTutorial = preferencesRepository.preferences.value.hasSeenTutorial)
+            )
+        }
         widgetUpdater.refreshAllWidgets()
 
         // Reschedule active future reminders for open tasks
@@ -186,6 +191,8 @@ class TaskMasterBackupManager @Inject constructor(
         put("nlpEnabledByDefault", nlpEnabledByDefault)
         put("confirmBeforeDelete", confirmBeforeDelete)
         put("defaultPomodoroMinutes", defaultPomodoroMinutes)
+        put("lastCustomPomodoroMinutes", lastCustomPomodoroMinutes)
+        put("focusTimerStyle", focusTimerStyle.name)
         put("compactTaskRows", compactTaskRows)
         put("completionSoundStyle", completionSoundStyle.name)
         put("hapticsEnabled", hapticsEnabled)
@@ -199,6 +206,10 @@ class TaskMasterBackupManager @Inject constructor(
         nlpEnabledByDefault = optBoolean("nlpEnabledByDefault", true),
         confirmBeforeDelete = optBoolean("confirmBeforeDelete", false),
         defaultPomodoroMinutes = optInt("defaultPomodoroMinutes", 25).coerceIn(5, 120),
+        lastCustomPomodoroMinutes = optInt("lastCustomPomodoroMinutes", 30).coerceIn(1, 180),
+        focusTimerStyle = optString("focusTimerStyle").let {
+            runCatching { FocusTimerStyle.valueOf(it) }.getOrDefault(FocusTimerStyle.RING)
+        },
         compactTaskRows = optBoolean("compactTaskRows", false),
         completionSoundStyle = optString("completionSoundStyle").let {
             runCatching { CompletionSoundStyle.valueOf(it) }.getOrDefault(CompletionSoundStyle.BUBBLE_POP)

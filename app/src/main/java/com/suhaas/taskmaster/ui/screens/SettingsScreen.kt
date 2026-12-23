@@ -53,6 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.suhaas.taskmaster.domain.model.AppThemeMode
 import com.suhaas.taskmaster.domain.model.CompletionSoundStyle
 import com.suhaas.taskmaster.domain.model.DefaultStartScreen
+import com.suhaas.taskmaster.domain.model.FocusTimerStyle
 import com.suhaas.taskmaster.domain.model.StartOfWeekPreference
 import com.suhaas.taskmaster.domain.model.TimeFormatPreference
 import com.suhaas.taskmaster.ui.components.ComposerPillChip
@@ -76,6 +77,7 @@ import java.time.LocalDate
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
+    onOpenTutorial: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -464,6 +466,29 @@ fun SettingsScreen(
                             }
                         }
                     }
+
+                    InsetRowDivider()
+
+                    SettingsChoiceSection(
+                        icon = TaskMasterIcons.Schedule,
+                        iconTint = themedAccent(Things3Blue),
+                        title = "Focus Timer Display",
+                        subtitle = "Choose circular ring or vintage split-flap clock"
+                    ) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FocusTimerStyle.entries.forEach { style ->
+                                ComposerPillChip(
+                                    label = style.label,
+                                    selected = prefs.focusTimerStyle == style,
+                                    accentColor = themedAccent(Things3Blue),
+                                    onClick = { viewModel.setFocusTimerStyle(style) }
+                                )
+                            }
+                        }
+                    }
                 }
 
                 // Group 4: Local Backup & Restore (100% Offline JSON)
@@ -489,6 +514,17 @@ fun SettingsScreen(
                         onClick = {
                             restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                         }
+                    )
+                }
+
+                // Group 5: Help & Quick Tutorial
+                GroupedDetailsCard {
+                    SettingsActionRow(
+                        icon = TaskMasterIcons.Sparkles,
+                        iconTint = themedAccent(Things3Blue),
+                        title = "Quick Tutorial",
+                        subtitle = "Replay the walkthrough anytime",
+                        onClick = onOpenTutorial
                     )
                 }
 

@@ -481,8 +481,8 @@ private fun TaskRowContent(
                     modifier = Modifier.size(36.dp)
                 ) {
                     Icon(
-                        imageVector = TaskMasterIcons.PlayArrow,
-                        contentDescription = "Start focus timer",
+                        imageVector = TaskMasterIcons.Schedule,
+                        contentDescription = "Open focus timer",
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp)
                     )

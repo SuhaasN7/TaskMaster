@@ -47,6 +47,7 @@ import androidx.navigation.navArgument
 import com.suhaas.taskmaster.audio.LocalFeedbackManager
 import com.suhaas.taskmaster.audio.SoundCue
 import com.suhaas.taskmaster.domain.model.DefaultStartScreen
+import com.suhaas.taskmaster.domain.model.FocusTimerStyle
 import com.suhaas.taskmaster.domain.model.PomodoroPhase
 import com.suhaas.taskmaster.domain.model.Project
 import com.suhaas.taskmaster.domain.model.Task
@@ -61,6 +62,7 @@ import com.suhaas.taskmaster.ui.components.containerVerticalDragToReorder
 import com.suhaas.taskmaster.ui.components.containsPoint
 import com.suhaas.taskmaster.ui.components.pressScale
 import com.suhaas.taskmaster.ui.components.resolvedColor
+import com.suhaas.taskmaster.ui.screens.AppTutorialOverlay
 import com.suhaas.taskmaster.ui.screens.AreaScreen
 import com.suhaas.taskmaster.ui.screens.CreateNamedEntityDialog
 import com.suhaas.taskmaster.ui.screens.InboxScreen
@@ -133,6 +135,9 @@ private fun routeOrder(route: String?): Int =
 fun AppNavigation(
     widgetLaunchRequest: WidgetLaunchRequest? = null,
     onConsumeWidgetLaunchRequest: () -> Unit = {},
+    onMarkTutorialSeen: () -> Unit = {},
+    onCustomPomodoroMinutesChange: (Int) -> Unit = {},
+    onFocusTimerStyleChange: (FocusTimerStyle) -> Unit = {},
     viewModel: TaskViewModel = hiltViewModel()
 ) {
     val navController = rememberNavController()
@@ -195,6 +200,8 @@ fun AppNavigation(
     val inboxTasks by viewModel.inboxTasks.collectAsStateWithLifecycle()
     val todayTasks by viewModel.todayTasks.collectAsStateWithLifecycle()
     val eveningTasks by viewModel.eveningTasks.collectAsStateWithLifecycle()
+    val upcomingTasks by viewModel.upcomingTasks.collectAsStateWithLifecycle()
+    val somedayTasks by viewModel.somedayTasks.collectAsStateWithLifecycle()
     val trashedTasks by viewModel.trashedTasks.collectAsStateWithLifecycle()
     val areas by viewModel.areas.collectAsStateWithLifecycle()
     val allProjects by viewModel.projects.collectAsStateWithLifecycle()
@@ -202,6 +209,7 @@ fun AppNavigation(
     val activeSession by viewModel.activeTimeSession.collectAsStateWithLifecycle()
     val elapsedSeconds by viewModel.timerElapsedSeconds.collectAsStateWithLifecycle()
     val dailyStats by viewModel.dailyFocusStats.collectAsStateWithLifecycle()
+    val pomodoroCompletionPrompt by viewModel.pomodoroCompletionPrompt.collectAsStateWithLifecycle()
 
     var selectedTaskId by remember { mutableStateOf<Long?>(null) }
     var quickAddTodayNonce by remember { mutableStateOf<Long?>(null) }
@@ -215,6 +223,44 @@ fun AppNavigation(
 
     val appPrefs = LocalAppPreferences.current
     val isEInk = LocalIsEInkTheme.current
+    var showTutorialOverlay by remember {
+        mutableStateOf(!appPrefs.hasSeenTutorial && widgetLaunchRequest == null)
+    }
+
+    LaunchedEffect(pomodoroCompletionPrompt, showTimerSheet) {
+        val prompt = pomodoroCompletionPrompt ?: return@LaunchedEffect
+        if (!showTimerSheet) {
+            val message = if (prompt.suggestsBreak) "Focus session complete" else "Break complete"
+            val action = if (prompt.suggestsBreak) "Start 5m Break" else "Back to Focus"
+            val result = snackbarHostState.showSnackbar(
+                message = message,
+                actionLabel = action,
+                withDismissAction = true,
+                duration = SnackbarDuration.Long
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                timerTargetTaskId = prompt.taskId
+                if (prompt.suggestsBreak) {
+                    viewModel.startTimer(
+                        taskId = prompt.taskId,
+                        mode = TimeTrackingMode.POMODORO,
+                        phase = PomodoroPhase.SHORT_BREAK,
+                        targetDurationSeconds = 5 * 60
+                    )
+                } else {
+                    viewModel.startTimer(
+                        taskId = prompt.taskId,
+                        mode = TimeTrackingMode.POMODORO,
+                        phase = PomodoroPhase.FOCUS,
+                        targetDurationSeconds = appPrefs.defaultPomodoroMinutes * 60
+                    )
+                }
+                showTimerSheet = true
+            } else {
+                viewModel.dismissPomodoroCompletionPrompt()
+            }
+        }
+    }
     val initialStartRoute = remember {
         when (appPrefs.defaultStartScreen) {
             DefaultStartScreen.TODAY -> Routes.TODAY
@@ -244,6 +290,7 @@ fun AppNavigation(
 
     LaunchedEffect(widgetLaunchRequest) {
         val req = widgetLaunchRequest ?: return@LaunchedEffect
+        showTutorialOverlay = false
         showSearchOverlay = false
         showSettingsOverlay = false
         showTimerSheet = false
@@ -297,6 +344,8 @@ fun AppNavigation(
                         val badgeCount = when (destination.route) {
                             Routes.INBOX -> inboxTasks.size
                             Routes.TODAY -> todayTasks.count { !it.isCompleted } + eveningTasks.count { !it.isCompleted }
+                            Routes.UPCOMING -> upcomingTasks.size
+                            Routes.SOMEDAY -> somedayTasks.size
                             Routes.TRASH -> trashedTasks.size
                             else -> 0
                         }
@@ -666,26 +715,25 @@ fun AppNavigation(
                 ) {
                     val openMenu: () -> Unit = { scope.launch { drawerState.open() } }
                     val openTask: (Task) -> Unit = { task -> selectedTaskId = task.id }
-                    val startTaskFocus: (Task) -> Unit = { task ->
+                    val openTaskFocus: (Task) -> Unit = { task ->
                         timerTargetTaskId = task.id
-                        viewModel.startTimer(
-                            taskId = task.id,
-                            mode = TimeTrackingMode.POMODORO,
-                            phase = PomodoroPhase.FOCUS,
-                            targetDurationSeconds = appPrefs.defaultPomodoroMinutes * 60
-                        )
                         showTimerSheet = true
                     }
-                    val openTimer: () -> Unit = { showTimerSheet = true }
+                    val openTimer: () -> Unit = {
+                        if (activeSession == null) {
+                            timerTargetTaskId = null
+                        }
+                        showTimerSheet = true
+                    }
 
                     composable(Routes.INBOX) {
-                        InboxScreen(openMenu, openTask, startTaskFocus, openTimer, viewModel)
+                        InboxScreen(openMenu, openTask, openTaskFocus, openTimer, viewModel)
                     }
                     composable(Routes.TODAY) {
                         TodayScreen(
                             onMenuClick = openMenu,
                             onOpenTask = openTask,
-                            onStartTaskFocus = startTaskFocus,
+                            onStartTaskFocus = openTaskFocus,
                             onOpenFocusTimer = openTimer,
                             externalQuickAddNonce = quickAddTodayNonce,
                             onConsumeExternalQuickAdd = { quickAddTodayNonce = null },
@@ -693,17 +741,17 @@ fun AppNavigation(
                         )
                     }
                     composable(Routes.UPCOMING) {
-                        UpcomingScreen(openMenu, openTask, startTaskFocus, openTimer, viewModel)
+                        UpcomingScreen(openMenu, openTask, openTaskFocus, openTimer, viewModel)
                     }
                     composable(Routes.SOMEDAY) {
-                        SomedayScreen(openMenu, openTask, startTaskFocus, openTimer, viewModel)
+                        SomedayScreen(openMenu, openTask, openTaskFocus, openTimer, viewModel)
                     }
                     composable(Routes.LOGBOOK) {
                         LogbookScreen(
                             onMenuClick = openMenu,
                             onOpenProject = { pid -> navigateToRoute(Routes.project(pid)) },
                             onOpenTask = openTask,
-                            onStartTaskFocus = startTaskFocus,
+                            onStartTaskFocus = openTaskFocus,
                             onOpenFocusTimer = openTimer,
                             viewModel = viewModel
                         )
@@ -721,7 +769,7 @@ fun AppNavigation(
                             onMenuClick = openMenu,
                             onOpenProject = { pid -> navigateToRoute(Routes.project(pid)) },
                             onOpenTask = openTask,
-                            onStartTaskFocus = startTaskFocus,
+                            onStartTaskFocus = openTaskFocus,
                             onOpenFocusTimer = openTimer,
                             onNavigateInbox = { navigateToRoute(Routes.INBOX) },
                             viewModel = viewModel
@@ -736,7 +784,7 @@ fun AppNavigation(
                             projectId = projectId,
                             onMenuClick = openMenu,
                             onOpenTask = openTask,
-                            onStartTaskFocus = startTaskFocus,
+                            onStartTaskFocus = openTaskFocus,
                             onOpenFocusTimer = openTimer,
                             onNavigateInbox = { navigateToRoute(Routes.INBOX) },
                             viewModel = viewModel
@@ -776,12 +824,6 @@ fun AppNavigation(
                 onSetPriority = viewModel::setPriority,
                 onStartTaskFocus = { task ->
                     timerTargetTaskId = task.id
-                    viewModel.startTimer(
-                        taskId = task.id,
-                        mode = TimeTrackingMode.POMODORO,
-                        phase = PomodoroPhase.FOCUS,
-                        targetDurationSeconds = appPrefs.defaultPomodoroMinutes * 60
-                    )
                     showTimerSheet = true
                 }
             )
@@ -837,7 +879,32 @@ fun AppNavigation(
             exit = slideOutHorizontally(TaskMasterMotion.emphasizedTween(200)) { it / 6 } + fadeOut(TaskMasterMotion.emphasizedTween(160)),
             modifier = Modifier.fillMaxSize()
         ) {
-            SettingsScreen(onBack = { showSettingsOverlay = false })
+            SettingsScreen(
+                onBack = { showSettingsOverlay = false },
+                onOpenTutorial = { showTutorialOverlay = true }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showTutorialOverlay,
+            enter = fadeIn(TaskMasterMotion.emphasizedTween(220)),
+            exit = fadeOut(TaskMasterMotion.emphasizedTween(180)),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            AppTutorialOverlay(
+                hasExistingTasks = allTasks.isNotEmpty(),
+                onAddStarterTasks = {
+                    viewModel.addStarterPracticeTasks()
+                    showSettingsOverlay = false
+                    navigateToRoute(Routes.INBOX)
+                },
+                onFinish = {
+                    showTutorialOverlay = false
+                    if (!appPrefs.hasSeenTutorial) {
+                        onMarkTutorialSeen()
+                    }
+                }
+            )
         }
         }
     }
@@ -848,6 +915,10 @@ fun AppNavigation(
             elapsedSeconds = elapsedSeconds,
             linkedTask = timerLinkedTask,
             dailyStats = dailyStats,
+            completionPrompt = pomodoroCompletionPrompt,
+            onDismissCompletionPrompt = viewModel::dismissPomodoroCompletionPrompt,
+            onCustomMinutesChange = onCustomPomodoroMinutesChange,
+            onTimerStyleChange = onFocusTimerStyleChange,
             onStart = { mode, phase, target ->
                 viewModel.startTimer(
                     taskId = activeSession?.taskId ?: timerTargetTaskId,
@@ -859,14 +930,25 @@ fun AppNavigation(
             onPause = viewModel::pauseTimer,
             onResume = viewModel::resumeTimer,
             onComplete = {
+                val wasPomodoro = activeSession?.mode == TimeTrackingMode.POMODORO
                 viewModel.completeTimer()
-                showTimerSheet = false
+                if (!wasPomodoro) {
+                    showTimerSheet = false
+                    timerTargetTaskId = null
+                }
             },
             onCancel = {
                 viewModel.cancelTimer()
                 showTimerSheet = false
+                timerTargetTaskId = null
             },
-            onDismiss = { showTimerSheet = false }
+            onDismiss = {
+                showTimerSheet = false
+                viewModel.dismissPomodoroCompletionPrompt()
+                if (activeSession == null) {
+                    timerTargetTaskId = null
+                }
+            }
         )
     }
 

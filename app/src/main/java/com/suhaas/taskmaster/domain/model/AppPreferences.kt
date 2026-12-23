@@ -40,6 +40,11 @@ enum class CompletionSoundStyle(val label: String) {
     OFF("Off")
 }
 
+enum class FocusTimerStyle(val label: String) {
+    RING("Ring"),
+    FLIP_CLOCK("Flip Clock")
+}
+
 data class AppPreferences(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val timeFormat: TimeFormatPreference = TimeFormatPreference.SYSTEM,
@@ -48,7 +53,10 @@ data class AppPreferences(
     val nlpEnabledByDefault: Boolean = true,
     val confirmBeforeDelete: Boolean = false,
     val defaultPomodoroMinutes: Int = 25,
+    val lastCustomPomodoroMinutes: Int = 30,
+    val focusTimerStyle: FocusTimerStyle = FocusTimerStyle.RING,
     val compactTaskRows: Boolean = false,
     val completionSoundStyle: CompletionSoundStyle = CompletionSoundStyle.BUBBLE_POP,
-    val hapticsEnabled: Boolean = true
+    val hapticsEnabled: Boolean = true,
+    val hasSeenTutorial: Boolean = false
 )

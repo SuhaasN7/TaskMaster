@@ -97,7 +97,14 @@ class MainActivity : ComponentActivity() {
                     ) {
                         AppNavigation(
                             widgetLaunchRequest = pendingWidgetLaunch.value,
-                            onConsumeWidgetLaunchRequest = { pendingWidgetLaunch.value = null }
+                            onConsumeWidgetLaunchRequest = { pendingWidgetLaunch.value = null },
+                            onMarkTutorialSeen = { preferencesRepository.markTutorialSeen() },
+                            onCustomPomodoroMinutesChange = { minutes ->
+                                preferencesRepository.setLastCustomPomodoroMinutes(minutes)
+                            },
+                            onFocusTimerStyleChange = { style ->
+                                preferencesRepository.setFocusTimerStyle(style)
+                            }
                         )
                     }
                 }

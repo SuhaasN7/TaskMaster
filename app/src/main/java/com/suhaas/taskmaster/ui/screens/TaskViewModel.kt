@@ -54,6 +54,16 @@ data class DailyFocusStats(
     val totalCompleted: Int = 0
 )
 
+data class PomodoroCompletionPrompt(
+    val completedPhase: PomodoroPhase,
+    val taskId: Long?,
+    val completedAtMillis: Long
+) {
+    val suggestsBreak: Boolean get() = completedPhase == PomodoroPhase.FOCUS
+    val nextPhase: PomodoroPhase
+        get() = if (suggestsBreak) PomodoroPhase.SHORT_BREAK else PomodoroPhase.FOCUS
+}
+
 @HiltViewModel
 class TaskViewModel @Inject constructor(
     private val repository: TaskRepository,
@@ -191,6 +201,9 @@ class TaskViewModel @Inject constructor(
     private val _timerElapsedSeconds = MutableStateFlow(0)
     val timerElapsedSeconds: StateFlow<Int> = _timerElapsedSeconds.asStateFlow()
 
+    private val _pomodoroCompletionPrompt = MutableStateFlow<PomodoroCompletionPrompt?>(null)
+    val pomodoroCompletionPrompt: StateFlow<PomodoroCompletionPrompt?> = _pomodoroCompletionPrompt.asStateFlow()
+
     private val _deletedTaskEvents = MutableSharedFlow<Task>(extraBufferCapacity = 1)
     val deletedTaskEvents: SharedFlow<Task> = _deletedTaskEvents.asSharedFlow()
 
@@ -227,6 +240,13 @@ class TaskViewModel @Inject constructor(
                             )
                         )
                         feedbackManager.playCue(SoundCue.POMODORO_COMPLETE)
+                        if (session.mode == TimeTrackingMode.POMODORO) {
+                            _pomodoroCompletionPrompt.value = PomodoroCompletionPrompt(
+                                completedPhase = session.phase,
+                                taskId = session.taskId,
+                                completedAtMillis = now
+                            )
+                        }
                         focusTimerController.syncSession(null, null)
                         widgetUpdater.refreshAllWidgets()
                         return@collectLatest
@@ -255,6 +275,13 @@ class TaskViewModel @Inject constructor(
                                         )
                                     )
                                     feedbackManager.playCue(SoundCue.POMODORO_COMPLETE)
+                                    if (session.mode == TimeTrackingMode.POMODORO) {
+                                        _pomodoroCompletionPrompt.value = PomodoroCompletionPrompt(
+                                            completedPhase = session.phase,
+                                            taskId = session.taskId,
+                                            completedAtMillis = tickNow
+                                        )
+                                    }
                                     widgetUpdater.refreshAllWidgets()
                                     break
                                 }
@@ -715,12 +742,57 @@ class TaskViewModel @Inject constructor(
 
     // --- Pomodoro & Simple Time Tracker ---
 
+    fun dismissPomodoroCompletionPrompt() {
+        _pomodoroCompletionPrompt.value = null
+    }
+
+    fun addStarterPracticeTasks() {
+        viewModelScope.launch {
+            val existingTitles = tasks.value
+                .filter { it.status == TaskStatus.OPEN }
+                .map { it.title }
+                .toSet()
+            val starterDrafts = listOf(
+                NewTaskDraft(
+                    title = "Tap my clock icon to try Focus Timer",
+                    notes = "Opens Focus Timer ready whenever you want to start.",
+                    scheduleBucket = ScheduleBucket.INBOX
+                ),
+                NewTaskDraft(
+                    title = "Long-press & drag me to reorder",
+                    notes = "You can drag tasks up or down in any list.",
+                    scheduleBucket = ScheduleBucket.INBOX
+                ),
+                NewTaskDraft(
+                    title = "Swipe me left to test Trash & Undo",
+                    notes = "Deleted tasks stay safe in Trash for 30 days.",
+                    scheduleBucket = ScheduleBucket.INBOX
+                )
+            )
+            var addedAny = false
+            starterDrafts.forEach { draft ->
+                if (draft.title !in existingTitles) {
+                    repository.addTask(
+                        title = draft.title,
+                        notes = draft.notes,
+                        scheduleBucket = draft.scheduleBucket
+                    )
+                    addedAny = true
+                }
+            }
+            if (addedAny) {
+                widgetUpdater.refreshAllWidgets()
+            }
+        }
+    }
+
     fun startTimer(
         taskId: Long?,
         mode: TimeTrackingMode,
         phase: PomodoroPhase = if (mode == TimeTrackingMode.POMODORO) PomodoroPhase.FOCUS else PomodoroPhase.FREE_TRACK,
         targetDurationSeconds: Int? = if (mode == TimeTrackingMode.POMODORO) phaseDefaultSeconds(phase) else null
     ) {
+        _pomodoroCompletionPrompt.value = null
         viewModelScope.launch {
             val now = clockProvider.nowMillis()
             val current = activeTimeSession.value ?: repository.getActiveTimeSessionOnce()
@@ -784,11 +856,22 @@ class TaskViewModel @Inject constructor(
                     endedAtMillis = now
                 )
             )
+            if (current.mode == TimeTrackingMode.POMODORO) {
+                feedbackManager.playCue(SoundCue.POMODORO_COMPLETE)
+                _pomodoroCompletionPrompt.value = PomodoroCompletionPrompt(
+                    completedPhase = current.phase,
+                    taskId = current.taskId,
+                    completedAtMillis = now
+                )
+            } else {
+                feedbackManager.playCue(SoundCue.TASK_COMPLETE)
+            }
             widgetUpdater.refreshAllWidgets()
         }
     }
 
     fun cancelTimer() {
+        _pomodoroCompletionPrompt.value = null
         viewModelScope.launch {
             val current = activeTimeSession.value ?: repository.getActiveTimeSessionOnce() ?: return@launch
             val now = clockProvider.nowMillis()

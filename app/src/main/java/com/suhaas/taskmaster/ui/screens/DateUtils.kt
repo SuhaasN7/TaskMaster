@@ -9,8 +9,8 @@ import java.util.Locale
 
 private val shortDateFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
 private val weekdayDateFormatter = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())
-private val time12hFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
-private val time24hFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
+private val time12hFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
+private val time24hFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
 
 @Volatile
 var use24HourClockGlobal: Boolean = false

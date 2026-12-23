@@ -2,9 +2,12 @@ package com.suhaas.taskmaster.widget
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.datastore.preferences.core.Preferences
 import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
@@ -22,9 +25,9 @@ import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.lazy.LazyColumn
 import androidx.glance.appwidget.lazy.items
 import androidx.glance.appwidget.provideContent
-import androidx.glance.appwidget.updateAll
 import androidx.glance.background
 import androidx.glance.color.ColorProvider
+import androidx.glance.currentState
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
@@ -36,6 +39,8 @@ import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
+import androidx.glance.state.GlanceStateDefinition
+import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
@@ -49,12 +54,36 @@ private val TASK_ID_KEY = ActionParameters.Key<Long>("widget_task_id")
 
 class TodayTasksWidget : GlanceAppWidget() {
 
+    override val stateDefinition: GlanceStateDefinition<*> = PreferencesGlanceStateDefinition
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val snapshot = runCatching { WidgetDataLoader.loadTodaySnapshot(context) }
-            .getOrDefault(TodayWidgetSnapshot(emptyList(), 0, 0))
+        val ep = WidgetDataLoader.entryPoint(context)
+        val repository = ep.taskRepository()
+        val prefsRepo = ep.preferencesRepository()
+        val clock = ep.clockProvider()
+        val initialTasks = runCatching { repository.getTasks().first() }.getOrDefault(emptyList())
 
         provideContent {
-            TodayWidgetContent(context = context, snapshot = snapshot)
+            // Observe refresh token so explicit updateAppWidgetState bumps always recompose
+            val prefsState = currentState<Preferences>()
+            val _refreshTick = prefsState[WidgetRefreshHelper.REFRESH_TS_KEY] ?: 0L
+
+            // Collect live Room Flow so changes made while the Glance session is active appear immediately
+            val liveTasks by repository.getTasks().collectAsState(initial = initialTasks)
+            val appPrefs by prefsRepo.preferences.collectAsState()
+            val use24Hour = prefsRepo.resolveUse24Hour(appPrefs.timeFormat)
+
+            val snapshot = WidgetDataLoader.buildTodayWidgetSnapshot(
+                allTasks = liveTasks,
+                todayEpochDay = clock.today().toEpochDay(),
+                zoneId = clock.zoneId(),
+                use24Hour = use24Hour,
+                maxItems = 12
+            )
+            // Keep reference used cleanly
+            if (_refreshTick >= 0L) {
+                TodayWidgetContent(context = context, snapshot = snapshot)
+            }
         }
     }
 }
@@ -82,8 +111,7 @@ class CompleteTaskWidgetAction : ActionCallback {
             ep.feedbackManager().playCue(SoundCue.TASK_COMPLETE)
         }
 
-        TodayTasksWidget().updateAll(context)
-        DailyStatsWidget().updateAll(context)
+        WidgetRefreshHelper.refreshAll(context)
     }
 }
 

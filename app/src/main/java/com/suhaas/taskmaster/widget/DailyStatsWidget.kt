@@ -2,9 +2,12 @@ package com.suhaas.taskmaster.widget
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.datastore.preferences.core.Preferences
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
@@ -17,7 +20,7 @@ import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.color.ColorProvider
-import androidx.glance.unit.ColorProvider as GlanceColorProvider
+import androidx.glance.currentState
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
@@ -29,19 +32,42 @@ import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
+import androidx.glance.state.GlanceStateDefinition
+import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider as GlanceColorProvider
 import com.suhaas.taskmaster.R
+import kotlinx.coroutines.flow.first
 
 class DailyStatsWidget : GlanceAppWidget() {
 
+    override val stateDefinition: GlanceStateDefinition<*> = PreferencesGlanceStateDefinition
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val snapshot = runCatching { WidgetDataLoader.loadDailyStatsSnapshot(context) }
-            .getOrDefault(DailyStatsWidgetSnapshot(0, 0, 0, 0))
+        val ep = WidgetDataLoader.entryPoint(context)
+        val repository = ep.taskRepository()
+        val clock = ep.clockProvider()
+        val initialTasks = runCatching { repository.getTasks().first() }.getOrDefault(emptyList())
+        val initialSessions = runCatching { repository.getSessionsInRange(0L, Long.MAX_VALUE).first() }.getOrDefault(emptyList())
 
         provideContent {
-            DailyStatsWidgetContent(context = context, snapshot = snapshot)
+            val prefsState = currentState<Preferences>()
+            val _refreshTick = prefsState[WidgetRefreshHelper.REFRESH_TS_KEY] ?: 0L
+
+            val liveTasks by repository.getTasks().collectAsState(initial = initialTasks)
+            val liveSessions by repository.getSessionsInRange(0L, Long.MAX_VALUE).collectAsState(initial = initialSessions)
+
+            val snapshot = WidgetDataLoader.buildDailyStatsWidgetSnapshot(
+                allTasks = liveTasks,
+                allSessions = liveSessions,
+                todayEpochDay = clock.today().toEpochDay(),
+                zoneId = clock.zoneId()
+            )
+            if (_refreshTick >= 0L) {
+                DailyStatsWidgetContent(context = context, snapshot = snapshot)
+            }
         }
     }
 }

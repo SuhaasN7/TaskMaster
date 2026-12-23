@@ -10,6 +10,7 @@ import com.suhaas.taskmaster.domain.model.AppPreferences
 import com.suhaas.taskmaster.domain.model.AppThemeMode
 import com.suhaas.taskmaster.domain.model.CompletionSoundStyle
 import com.suhaas.taskmaster.domain.model.DefaultStartScreen
+import com.suhaas.taskmaster.domain.model.FocusTimerStyle
 import com.suhaas.taskmaster.domain.model.StartOfWeekPreference
 import com.suhaas.taskmaster.domain.model.TimeFormatPreference
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -64,6 +65,10 @@ class SettingsViewModel @Inject constructor(
 
     fun setDefaultPomodoroMinutes(minutes: Int) {
         preferencesRepository.update { it.copy(defaultPomodoroMinutes = minutes.coerceIn(5, 120)) }
+    }
+
+    fun setFocusTimerStyle(style: FocusTimerStyle) {
+        preferencesRepository.update { it.copy(focusTimerStyle = style) }
     }
 
     fun setCompactTaskRows(compact: Boolean) {
