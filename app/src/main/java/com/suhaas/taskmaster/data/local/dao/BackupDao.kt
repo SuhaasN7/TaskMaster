@@ -10,7 +10,9 @@ import com.suhaas.taskmaster.data.local.entity.ProjectEntity
 import com.suhaas.taskmaster.data.local.entity.ProjectHeadingEntity
 import com.suhaas.taskmaster.data.local.entity.ReminderEntity
 import com.suhaas.taskmaster.data.local.entity.SubtaskEntity
+import com.suhaas.taskmaster.data.local.entity.TagEntity
 import com.suhaas.taskmaster.data.local.entity.TaskEntity
+import com.suhaas.taskmaster.data.local.entity.TaskTagCrossRef
 import com.suhaas.taskmaster.data.local.entity.TimeSessionEntity
 
 @Dao
@@ -39,6 +41,18 @@ interface BackupDao {
 
     @Query("SELECT * FROM time_sessions ORDER BY id ASC")
     suspend fun getAllTimeSessionsOnce(): List<TimeSessionEntity>
+
+    @Query("SELECT * FROM tags ORDER BY id ASC")
+    suspend fun getAllTagsOnce(): List<TagEntity>
+
+    @Query("SELECT * FROM task_tags ORDER BY taskId ASC, tagId ASC")
+    suspend fun getAllTaskTagsOnce(): List<TaskTagCrossRef>
+
+    @Query("DELETE FROM task_tags")
+    suspend fun clearTaskTags()
+
+    @Query("DELETE FROM tags")
+    suspend fun clearTags()
 
     @Query("DELETE FROM time_sessions")
     suspend fun clearTimeSessions()
@@ -87,4 +101,10 @@ interface BackupDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTimeSessions(items: List<TimeSessionEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTags(items: List<TagEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTaskTags(items: List<TaskTagCrossRef>)
 }

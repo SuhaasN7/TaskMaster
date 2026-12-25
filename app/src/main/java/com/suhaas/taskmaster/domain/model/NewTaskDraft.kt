@@ -30,7 +30,8 @@ data class NewTaskDraft(
     val recurrenceRule: RecurrenceRule = RecurrenceRule(),
     val subtasks: List<String> = emptyList(),
     val reminders: List<DraftReminder> = emptyList(),
-    val attachments: List<DraftAttachment> = emptyList()
+    val attachments: List<DraftAttachment> = emptyList(),
+    val tagNames: List<String> = emptyList()
 )
 
 data class CreatedTaskResult(

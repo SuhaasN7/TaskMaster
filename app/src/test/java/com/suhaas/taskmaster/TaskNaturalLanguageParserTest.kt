@@ -231,9 +231,9 @@ class TaskNaturalLanguageParserTest {
     }
 
     @Test
-    fun matchesAreasAndProjectsCaseInsensitivelyIncludingMultiWordAndCompactHashtags() {
+    fun matchesAreasAndProjectsCaseInsensitivelyIncludingMultiWordAndCompactAtMentions() {
         val areaMatch = TaskNaturalLanguageParser.parse(
-            "Buy groceries #personal",
+            "Buy groceries @personal",
             today = fixedToday,
             areas = sampleAreas,
             projects = sampleProjects
@@ -244,7 +244,7 @@ class TaskNaturalLanguageParserTest {
         assertEquals("Personal", areaMatch.matchedDestinationName)
 
         val multiWordProject = TaskNaturalLanguageParser.parse(
-            "Finalize icons #Launch v1",
+            "Finalize icons @Launch v1",
             today = fixedToday,
             areas = sampleAreas,
             projects = sampleProjects
@@ -255,7 +255,7 @@ class TaskNaturalLanguageParserTest {
         assertEquals("Launch v1", multiWordProject.matchedDestinationName)
 
         val compactProject = TaskNaturalLanguageParser.parse(
-            "Finalize icons #launchv1",
+            "Finalize icons @launchv1",
             today = fixedToday,
             areas = sampleAreas,
             projects = sampleProjects
@@ -264,20 +264,20 @@ class TaskNaturalLanguageParserTest {
         assertEquals(10L, compactProject.projectId)
         assertEquals(1L, compactProject.areaId)
 
-        val unknownHashtag = TaskNaturalLanguageParser.parse(
-            "Check #UnknownTag",
+        val unknownMention = TaskNaturalLanguageParser.parse(
+            "Check @UnknownPlace",
             today = fixedToday,
             areas = sampleAreas,
             projects = sampleProjects
         )
-        assertNull(unknownHashtag.areaId)
-        assertNull(unknownHashtag.projectId)
-        assertFalse(unknownHashtag.hasMatches)
+        assertNull(unknownMention.areaId)
+        assertNull(unknownMention.projectId)
+        assertFalse(unknownMention.hasMatches)
     }
 
     @Test
     fun parsesFullCompoundSentenceWithValidNonOverlappingSpans() {
-        val raw = "Pay rent tomorrow 9am every month due fri !high #Personal remind 30m before"
+        val raw = "Pay rent tomorrow 9am every month due fri !high @Personal #bills remind 30m before"
         val parsed = TaskNaturalLanguageParser.parse(
             input = raw,
             today = fixedToday,
@@ -294,6 +294,7 @@ class TaskNaturalLanguageParserTest {
         assertEquals(Priority.HIGH, parsed.priority)
         assertEquals(2L, parsed.areaId)
         assertEquals("Personal", parsed.matchedDestinationName)
+        assertEquals(listOf("bills"), parsed.tagNames)
         assertEquals(30, parsed.reminderOffsetMinutesBefore)
 
         assertNotNull(parsed.spans)

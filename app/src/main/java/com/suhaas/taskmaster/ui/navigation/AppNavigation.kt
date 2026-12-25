@@ -70,10 +70,12 @@ import com.suhaas.taskmaster.ui.screens.InboxScreen
 import com.suhaas.taskmaster.ui.screens.LocalOpenSearch
 import com.suhaas.taskmaster.ui.screens.LocalSnackbarHostState
 import com.suhaas.taskmaster.ui.screens.LogbookScreen
+import com.suhaas.taskmaster.ui.screens.ManageTagsScreen
 import com.suhaas.taskmaster.ui.screens.ProjectScreen
 import com.suhaas.taskmaster.ui.screens.SearchOverlay
 import com.suhaas.taskmaster.ui.screens.SettingsScreen
 import com.suhaas.taskmaster.ui.screens.SomedayScreen
+import com.suhaas.taskmaster.ui.screens.TagScreen
 import com.suhaas.taskmaster.ui.screens.TaskViewModel
 import com.suhaas.taskmaster.ui.screens.TodayScreen
 import com.suhaas.taskmaster.ui.screens.TrashScreen
@@ -107,9 +109,12 @@ object Routes {
     const val TRASH = "trash"
     const val AREA = "area/{areaId}"
     const val PROJECT = "project/{projectId}"
+    const val MANAGE_TAGS = "manage_tags"
+    const val TAG = "tag/{tagId}"
 
     fun area(areaId: Long) = "area/$areaId"
     fun project(projectId: Long) = "project/$projectId"
+    fun tag(tagId: Long) = "tag/$tagId"
 }
 
 private data class DrawerDestination(
@@ -197,6 +202,7 @@ fun AppNavigation(
     val currentRoute = backStackEntry?.destination?.route ?: Routes.INBOX
     val currentAreaId = backStackEntry?.arguments?.getLong("areaId")
     val currentProjectId = backStackEntry?.arguments?.getLong("projectId")
+    val currentTagId = backStackEntry?.arguments?.getLong("tagId")
 
     val allTasks by viewModel.tasks.collectAsStateWithLifecycle()
     val inboxTasks by viewModel.inboxTasks.collectAsStateWithLifecycle()
@@ -208,6 +214,7 @@ fun AppNavigation(
     val areas by viewModel.areas.collectAsStateWithLifecycle()
     val allProjects by viewModel.projects.collectAsStateWithLifecycle()
     val projects by viewModel.activeProjects.collectAsStateWithLifecycle()
+    val tags by viewModel.tags.collectAsStateWithLifecycle()
     val activeSession by viewModel.activeTimeSession.collectAsStateWithLifecycle()
     val elapsedSeconds by viewModel.timerElapsedSeconds.collectAsStateWithLifecycle()
     val dailyStats by viewModel.dailyFocusStats.collectAsStateWithLifecycle()
@@ -656,6 +663,15 @@ fun AppNavigation(
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
 
                     AnimatedDrawerItem(
+                        label = "Manage Tags",
+                        icon = TaskMasterIcons.Tag,
+                        iconTint = MaterialTheme.colorScheme.secondary,
+                        selected = currentRoute == Routes.MANAGE_TAGS || currentRoute == Routes.TAG,
+                        badgeCount = tags.size,
+                        onClick = { navigateToRoute(Routes.MANAGE_TAGS) }
+                    )
+
+                    AnimatedDrawerItem(
                         label = "Settings",
                         icon = TaskMasterIcons.Settings,
                         iconTint = MaterialTheme.colorScheme.secondary,
@@ -801,6 +817,28 @@ fun AppNavigation(
                             viewModel = viewModel
                         )
                     }
+                    composable(Routes.MANAGE_TAGS) {
+                        ManageTagsScreen(
+                            onMenuClick = openMenu,
+                            onOpenTag = { tagId -> navigateToRoute(Routes.tag(tagId)) },
+                            viewModel = viewModel
+                        )
+                    }
+                    composable(
+                        route = Routes.TAG,
+                        arguments = listOf(navArgument("tagId") { type = NavType.LongType })
+                    ) { entry ->
+                        val tagId = entry.arguments?.getLong("tagId") ?: 0L
+                        TagScreen(
+                            tagId = tagId,
+                            onMenuClick = openMenu,
+                            onOpenTask = openTask,
+                            onStartTaskFocus = openTaskFocus,
+                            onOpenFocusTimer = openTimer,
+                            onNavigateInbox = { navigateToRoute(Routes.MANAGE_TAGS) },
+                            viewModel = viewModel
+                        )
+                    }
                 }
             }
 
@@ -826,6 +864,7 @@ fun AppNavigation(
                 allTasks = allTasks,
                 areas = areas,
                 projects = allProjects,
+                tags = tags,
                 onDismiss = { showSearchOverlay = false },
                 onOpenTask = { task -> selectedTaskId = task.id },
                 onOpenArea = { areaId -> navigateToRoute(Routes.area(areaId)) },
@@ -856,6 +895,7 @@ fun AppNavigation(
                     task = taskToShow,
                     areas = areas,
                     projects = projects,
+                    availableTags = tags,
                     headingsForSelectedProject = headingsForSelectedTask,
                     onDismiss = { selectedTaskId = null },
                     onUpdateTask = viewModel::updateTask,
@@ -866,6 +906,8 @@ fun AppNavigation(
                     onToggleSubtask = viewModel::toggleSubtask,
                     onDeleteSubtask = viewModel::deleteSubtask,
                     onReorderSubtasks = viewModel::reorderSubtasks,
+                    onAddTag = { tagName -> viewModel.addTagToTask(taskToShow.id, tagName) },
+                    onRemoveTag = { tagId -> viewModel.removeTagFromTask(taskToShow.id, tagId) },
                     onAddReminder = viewModel::addReminder,
                     onDeleteReminder = viewModel::deleteReminder,
                     onAddAttachment = { type, uri, name, mime, size ->

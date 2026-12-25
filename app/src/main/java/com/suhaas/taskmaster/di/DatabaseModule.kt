@@ -11,6 +11,7 @@ import com.suhaas.taskmaster.data.local.dao.BackupDao
 import com.suhaas.taskmaster.data.local.dao.ProjectDao
 import com.suhaas.taskmaster.data.local.dao.ReminderDao
 import com.suhaas.taskmaster.data.local.dao.SubtaskDao
+import com.suhaas.taskmaster.data.local.dao.TagDao
 import com.suhaas.taskmaster.data.local.dao.TaskDao
 import com.suhaas.taskmaster.data.local.dao.TimeSessionDao
 import dagger.Module
@@ -41,7 +42,8 @@ object DatabaseModule {
                 TaskMasterDatabase.MIGRATION_3_4,
                 TaskMasterDatabase.MIGRATION_4_5,
                 TaskMasterDatabase.MIGRATION_5_6,
-                TaskMasterDatabase.MIGRATION_6_7
+                TaskMasterDatabase.MIGRATION_6_7,
+                TaskMasterDatabase.MIGRATION_7_8
             )
             .build()
     }
@@ -78,6 +80,10 @@ object DatabaseModule {
     @Provides
     @Singleton
     fun provideTimeSessionDao(database: TaskMasterDatabase): TimeSessionDao = database.timeSessionDao()
+
+    @Provides
+    @Singleton
+    fun provideTagDao(database: TaskMasterDatabase): TagDao = database.tagDao()
 
     @Provides
     @Singleton

@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import com.suhaas.taskmaster.domain.model.Area
 import com.suhaas.taskmaster.domain.model.Project
 import com.suhaas.taskmaster.domain.model.ScheduleBucket
+import com.suhaas.taskmaster.domain.model.Tag
 import com.suhaas.taskmaster.ui.icons.TaskMasterIcons
 import com.suhaas.taskmaster.ui.screens.formatEpochDay
 import com.suhaas.taskmaster.ui.screens.formatTimeMinutes
@@ -1025,5 +1026,113 @@ internal fun CustomReminderDateTimePicker(
                 onConfirm(triggerMillis)
             }
         )
+    }
+}
+
+/**
+ * Clean colorless tag selector + inline creator shared by Task Details and Full Composer.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun TagSelectorSection(
+    availableTagNames: List<String>,
+    selectedTagNames: List<String>,
+    onToggleTagName: (String) -> Unit,
+    onCreateTagName: (String) -> Unit
+) {
+    var inputText by remember { mutableStateOf("") }
+    val allDistinctNames = remember(availableTagNames, selectedTagNames) {
+        (selectedTagNames + availableTagNames)
+            .map { Tag.normalizeName(it) }
+            .filter { it.isNotEmpty() }
+            .distinct()
+    }
+    val selectedSet = remember(selectedTagNames) {
+        selectedTagNames.map { Tag.normalizeName(it) }.toSet()
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (allDistinctNames.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                allDistinctNames.forEach { tagName ->
+                    val isSelected = tagName in selectedSet
+                    ComposerPillChip(
+                        label = "#$tagName",
+                        selected = isSelected,
+                        accentColor = MaterialTheme.colorScheme.secondary,
+                        onClick = { onToggleTagName(tagName) }
+                    )
+                }
+            }
+        }
+
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    if (inputText.isEmpty()) {
+                        Text(
+                            text = "Add a tag (e.g. errands, 5min)...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.7f)
+                        )
+                    }
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = inputText,
+                        onValueChange = { inputText = it },
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                        singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                        ),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                            onDone = {
+                                val normalized = Tag.normalizeName(inputText)
+                                if (normalized.isNotEmpty()) {
+                                    onCreateTagName(normalized)
+                                    inputText = ""
+                                }
+                            }
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                val normalizedPreview = Tag.normalizeName(inputText)
+                val canAdd = normalizedPreview.isNotEmpty()
+                val addBg = if (canAdd) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+                val addTint = if (canAdd) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(addBg)
+                        .clickable(enabled = canAdd) {
+                            onCreateTagName(normalizedPreview)
+                            inputText = ""
+                        }
+                ) {
+                    Icon(
+                        imageVector = TaskMasterIcons.Add,
+                        contentDescription = "Add tag",
+                        tint = addTint,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
     }
 }

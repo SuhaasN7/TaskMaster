@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.suhaas.taskmaster.domain.model.Area
 import com.suhaas.taskmaster.domain.model.Priority
 import com.suhaas.taskmaster.domain.model.Project
+import com.suhaas.taskmaster.domain.model.Tag
 import com.suhaas.taskmaster.domain.model.Task
 import com.suhaas.taskmaster.domain.model.TaskStatus
 import com.suhaas.taskmaster.ui.components.ComposerPillChip
@@ -77,6 +78,7 @@ fun SearchOverlay(
     allTasks: List<Task>,
     areas: List<Area>,
     projects: List<Project>,
+    tags: List<Tag> = emptyList(),
     onDismiss: () -> Unit,
     onOpenTask: (Task) -> Unit,
     onOpenArea: (Long) -> Unit,
@@ -93,6 +95,7 @@ fun SearchOverlay(
 
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(SearchFilter.ALL) }
+    var selectedTagId by remember { mutableStateOf<Long?>(null) }
 
     fun closeSearch() {
         focusManager.clearFocus()
@@ -108,7 +111,8 @@ fun SearchOverlay(
     BackHandler(onBack = ::closeSearch)
 
     val trimmed = query.trim()
-    val hasQueryOrFilter = trimmed.isNotEmpty() || filter != SearchFilter.ALL
+    val normalizedTagQuery = trimmed.removePrefix("#").trim()
+    val hasQueryOrFilter = trimmed.isNotEmpty() || filter != SearchFilter.ALL || selectedTagId != null
 
     val matchingAreas = remember(trimmed, areas) {
         if (trimmed.isEmpty()) emptyList()
@@ -122,9 +126,12 @@ fun SearchOverlay(
         }
     }
 
-    val matchingTasks = remember(trimmed, filter, allTasks) {
+    val matchingTasks = remember(trimmed, normalizedTagQuery, filter, selectedTagId, allTasks) {
         if (!hasQueryOrFilter) return@remember emptyList()
         allTasks.filter { task ->
+            if (selectedTagId != null && task.tags.none { it.id == selectedTagId }) {
+                return@filter false
+            }
             val matchesFilter = when (filter) {
                 SearchFilter.ALL -> true
                 SearchFilter.ACTIVE -> task.status == TaskStatus.OPEN
@@ -138,7 +145,8 @@ fun SearchOverlay(
                 task.notes.contains(trimmed, ignoreCase = true) ||
                 task.subtasks.any { it.title.contains(trimmed, ignoreCase = true) } ||
                 (task.project?.title?.contains(trimmed, ignoreCase = true) == true) ||
-                (task.area?.title?.contains(trimmed, ignoreCase = true) == true)
+                (task.area?.title?.contains(trimmed, ignoreCase = true) == true) ||
+                (normalizedTagQuery.isNotEmpty() && task.tags.any { it.name.contains(normalizedTagQuery, ignoreCase = true) })
         }
     }
 
@@ -264,6 +272,26 @@ fun SearchOverlay(
                         accentColor = accent,
                         onClick = { filter = item }
                     )
+                }
+            }
+
+            if (tags.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    tags.forEach { tag ->
+                        val active = selectedTagId == tag.id
+                        ComposerPillChip(
+                            label = "#${tag.name}",
+                            selected = active,
+                            accentColor = MaterialTheme.colorScheme.secondary,
+                            onClick = { selectedTagId = if (active) null else tag.id }
+                        )
+                    }
                 }
             }
 

@@ -27,28 +27,28 @@ val Typography = Typography(
     // Screen headers like "Inbox" / "Today"
     titleLarge = TextStyle(
         fontFamily = GoogleSansFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Bold,
         fontSize = 24.sp,
         lineHeight = 30.sp,
         letterSpacing = (-0.2).sp
     ),
     titleMedium = BaseTypography.titleMedium.copy(
         fontFamily = GoogleSansFontFamily,
-        fontWeight = FontWeight.Medium
+        fontWeight = FontWeight.SemiBold
     ),
     titleSmall = BaseTypography.titleSmall.copy(
         fontFamily = GoogleSansFontFamily,
-        fontWeight = FontWeight.Medium
+        fontWeight = FontWeight.SemiBold
     ),
     // Task titles in the list
     bodyLarge = TextStyle(
         fontFamily = GoogleSansFontFamily,
-        fontWeight = FontWeight.Normal,
+        fontWeight = FontWeight.Medium,
         fontSize = 16.5.sp,
         lineHeight = 23.sp,
         letterSpacing = 0.sp
     ),
-    // Secondary text — dates, hints
+    // Secondary text — dates, hints, notes
     bodyMedium = TextStyle(
         fontFamily = GoogleSansFontFamily,
         fontWeight = FontWeight.Normal,
@@ -65,5 +65,8 @@ val Typography = Typography(
         fontFamily = GoogleSansFontFamily,
         fontWeight = FontWeight.Medium
     ),
-    labelSmall = BaseTypography.labelSmall.copy(fontFamily = GoogleSansFontFamily)
+    labelSmall = BaseTypography.labelSmall.copy(
+        fontFamily = GoogleSansFontFamily,
+        fontWeight = FontWeight.Medium
+    )
 )

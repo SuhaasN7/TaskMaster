@@ -18,6 +18,7 @@ import com.suhaas.taskmaster.domain.model.RecurrenceRule
 import com.suhaas.taskmaster.domain.model.Reminder
 import com.suhaas.taskmaster.domain.model.ScheduleBucket
 import com.suhaas.taskmaster.domain.model.Subtask
+import com.suhaas.taskmaster.domain.model.Tag
 import com.suhaas.taskmaster.domain.model.Task
 import com.suhaas.taskmaster.domain.model.TaskStatus
 import com.suhaas.taskmaster.domain.model.TimeSession
@@ -93,22 +94,26 @@ class TaskViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val todayTasks: StateFlow<List<Task>> = combine(tasks, currentEpochDay) { list, today ->
-        list.filter { task ->
-            val isEvening = task.scheduleBucket == ScheduleBucket.EVENING
-            val scheduledForTodayOrPast = task.scheduledDateEpochDay != null && task.scheduledDateEpochDay <= today
-            val isTodayBucket = task.scheduleBucket == ScheduleBucket.TODAY
-            val openToday = task.status == TaskStatus.OPEN && !isEvening && (isTodayBucket || scheduledForTodayOrPast)
-            val completedToday = task.status == TaskStatus.COMPLETED && !isEvening && isCompletedToday(task, today) &&
-                (isTodayBucket || scheduledForTodayOrPast)
-            openToday || completedToday
-        }
+        sortTodayListByTime(
+            list.filter { task ->
+                val isEvening = task.scheduleBucket == ScheduleBucket.EVENING
+                val scheduledForTodayOrPast = task.scheduledDateEpochDay != null && task.scheduledDateEpochDay <= today
+                val isTodayBucket = task.scheduleBucket == ScheduleBucket.TODAY
+                val openToday = task.status == TaskStatus.OPEN && !isEvening && (isTodayBucket || scheduledForTodayOrPast)
+                val completedToday = task.status == TaskStatus.COMPLETED && !isEvening && isCompletedToday(task, today) &&
+                    (isTodayBucket || scheduledForTodayOrPast)
+                openToday || completedToday
+            }
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val eveningTasks: StateFlow<List<Task>> = combine(tasks, currentEpochDay) { list, today ->
-        list.filter { task ->
-            task.scheduleBucket == ScheduleBucket.EVENING &&
-                (task.status == TaskStatus.OPEN || isCompletedToday(task, today))
-        }
+        sortTodayListByTime(
+            list.filter { task ->
+                task.scheduleBucket == ScheduleBucket.EVENING &&
+                    (task.status == TaskStatus.OPEN || isCompletedToday(task, today))
+            }
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val upcomingTasks: StateFlow<List<Task>> = combine(tasks, currentEpochDay) { list, today ->
@@ -157,6 +162,9 @@ class TaskViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val projects: StateFlow<List<Project>> = repository.getProjects()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val tags: StateFlow<List<Tag>> = repository.getTags()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val activeProjects: StateFlow<List<Project>> = projects
@@ -751,6 +759,46 @@ class TaskViewModel @Inject constructor(
         viewModelScope.launch { repository.deleteAttachment(attachment) }
     }
 
+    // --- Tags ---
+
+    fun createTag(rawName: String) {
+        viewModelScope.launch {
+            val created = repository.getOrCreateTag(rawName)
+            if (created != null) {
+                feedbackManager.performLightTickHaptic()
+            }
+        }
+    }
+
+    fun addTagToTask(taskId: Long, rawName: String) {
+        viewModelScope.launch {
+            repository.addTagToTask(taskId, rawName)
+            feedbackManager.performLightTickHaptic()
+        }
+    }
+
+    fun removeTagFromTask(taskId: Long, tagId: Long) {
+        viewModelScope.launch {
+            repository.removeTagFromTask(taskId, tagId)
+            feedbackManager.performLightTickHaptic()
+        }
+    }
+
+    fun toggleTagOnTask(task: Task, tag: Tag) {
+        val hasTag = task.tags.any { it.id == tag.id }
+        if (hasTag) {
+            removeTagFromTask(task.id, tag.id)
+        } else {
+            addTagToTask(task.id, tag.name)
+        }
+    }
+
+    fun deleteTag(tag: Tag) {
+        viewModelScope.launch {
+            repository.deleteTag(tag)
+        }
+    }
+
     // --- Pomodoro & Simple Time Tracker ---
 
     fun dismissPomodoroCompletionPrompt() {
@@ -958,6 +1006,15 @@ class TaskViewModel @Inject constructor(
     companion object {
         const val TRASH_RETENTION_DAYS = 30L
         const val TRASH_RETENTION_MILLIS = TRASH_RETENTION_DAYS * 24L * 60L * 60L * 1000L
+
+        internal fun sortTodayListByTime(tasks: List<Task>): List<Task> =
+            tasks.sortedWith(
+                compareBy<Task> { it.isCompleted }
+                    .thenBy { it.scheduledTimeMinutes ?: Int.MAX_VALUE }
+                    .thenBy { it.endTimeMinutes ?: Int.MAX_VALUE }
+                    .thenBy { it.sortOrder }
+                    .thenByDescending { it.priority.level }
+            )
 
         fun phaseDefaultSeconds(phase: PomodoroPhase): Int? = when (phase) {
             PomodoroPhase.FOCUS -> 25 * 60

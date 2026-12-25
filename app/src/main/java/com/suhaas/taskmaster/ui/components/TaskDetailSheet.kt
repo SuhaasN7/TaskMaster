@@ -99,6 +99,7 @@ import com.suhaas.taskmaster.domain.model.RecurrenceMode
 import com.suhaas.taskmaster.domain.model.RecurrenceRule
 import com.suhaas.taskmaster.domain.model.ScheduleBucket
 import com.suhaas.taskmaster.domain.model.Subtask
+import com.suhaas.taskmaster.domain.model.Tag
 import com.suhaas.taskmaster.domain.model.Task
 import com.suhaas.taskmaster.domain.model.TaskStatus
 import com.suhaas.taskmaster.domain.model.TimeTrackingMode
@@ -133,6 +134,7 @@ private enum class EditDetailRow {
     REPEAT,
     PRIORITY,
     BELONGS_TO,
+    TAGS,
     REMINDER,
     SUBTASKS,
     ATTACHMENTS,
@@ -149,6 +151,7 @@ fun TaskDetailSheet(
     task: Task,
     areas: List<Area>,
     projects: List<Project>,
+    availableTags: List<Tag> = emptyList(),
     headingsForSelectedProject: List<ProjectHeading>,
     onDismiss: () -> Unit,
     onUpdateTask: (Task) -> Unit,
@@ -159,6 +162,8 @@ fun TaskDetailSheet(
     onToggleSubtask: (Subtask) -> Unit,
     onDeleteSubtask: (Subtask) -> Unit,
     onReorderSubtasks: (List<Subtask>) -> Unit = {},
+    onAddTag: (String) -> Unit = {},
+    onRemoveTag: (Long) -> Unit = {},
     onAddReminder: (Task, Long, Int?) -> Unit,
     onDeleteReminder: (com.suhaas.taskmaster.domain.model.Reminder) -> Unit,
     onAddAttachment: (AttachmentType, String, String, String?, Long?) -> Unit,
@@ -854,6 +859,44 @@ fun TaskDetailSheet(
                                 }
                             }
                         }
+                    }
+
+                    InsetRowDivider()
+
+                    val tagSummary = if (task.tags.isEmpty()) {
+                        "Add"
+                    } else {
+                        task.tags.joinToString(" ") { "#${it.name}" }
+                    }
+                    AccordionDetailRow(
+                        icon = TaskMasterIcons.Tag,
+                        iconTint = MaterialTheme.colorScheme.secondary,
+                        label = "Tags",
+                        value = tagSummary,
+                        valueTint = MaterialTheme.colorScheme.secondary,
+                        isConfigured = task.tags.isNotEmpty(),
+                        expanded = expandedRow == EditDetailRow.TAGS,
+                        onToggle = {
+                            expandedRow = if (expandedRow == EditDetailRow.TAGS) null else EditDetailRow.TAGS
+                        }
+                    ) {
+                        TagSelectorSection(
+                            availableTagNames = availableTags.map { it.name },
+                            selectedTagNames = task.tags.map { it.name },
+                            onToggleTagName = { tagName ->
+                                val existing = task.tags.find { it.name.equals(tagName, ignoreCase = true) }
+                                if (existing != null) {
+                                    onRemoveTag(existing.id)
+                                } else {
+                                    onAddTag(tagName)
+                                }
+                            },
+                            onCreateTagName = { tagName ->
+                                if (task.tags.none { it.name.equals(tagName, ignoreCase = true) }) {
+                                    onAddTag(tagName)
+                                }
+                            }
+                        )
                     }
                 }
 

@@ -6,6 +6,7 @@ import com.suhaas.taskmaster.data.local.entity.ProjectEntity
 import com.suhaas.taskmaster.data.local.entity.ProjectHeadingEntity
 import com.suhaas.taskmaster.data.local.entity.ReminderEntity
 import com.suhaas.taskmaster.data.local.entity.SubtaskEntity
+import com.suhaas.taskmaster.data.local.entity.TagEntity
 import com.suhaas.taskmaster.data.local.entity.TaskEntity
 import com.suhaas.taskmaster.data.local.entity.TimeSessionEntity
 import com.suhaas.taskmaster.data.local.relation.TaskDetails
@@ -17,6 +18,7 @@ import com.suhaas.taskmaster.domain.model.ProjectHeading
 import com.suhaas.taskmaster.domain.model.RecurrenceRule
 import com.suhaas.taskmaster.domain.model.Reminder
 import com.suhaas.taskmaster.domain.model.Subtask
+import com.suhaas.taskmaster.domain.model.Tag
 import com.suhaas.taskmaster.domain.model.Task
 import com.suhaas.taskmaster.domain.model.TimeSession
 
@@ -215,6 +217,18 @@ fun TaskEntity.toDomain() = Task(
     updatedAt = updatedAt
 )
 
+fun TagEntity.toDomain() = Tag(
+    id = id,
+    name = name,
+    createdAt = createdAt
+)
+
+fun Tag.toEntity() = TagEntity(
+    id = id,
+    name = name,
+    createdAt = createdAt
+)
+
 fun TaskDetails.toDomain(): Task = task.toDomain().copy(
     area = area?.toDomain(),
     project = project?.toDomain(),
@@ -222,7 +236,8 @@ fun TaskDetails.toDomain(): Task = task.toDomain().copy(
     subtasks = subtasks.sortedBy { it.sortOrder }.map { it.toDomain() },
     reminders = reminders.sortedBy { it.triggerAtMillis }.map { it.toDomain() },
     attachments = attachments.sortedByDescending { it.createdAt }.map { it.toDomain() },
-    timeSessions = timeSessions.sortedByDescending { it.startedAtMillis }.map { it.toDomain() }
+    timeSessions = timeSessions.sortedByDescending { it.startedAtMillis }.map { it.toDomain() },
+    tags = tags.sortedBy { it.name.lowercase() }.map { it.toDomain() }
 )
 
 fun Task.toEntity(

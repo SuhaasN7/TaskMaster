@@ -1,6 +1,7 @@
 package com.suhaas.taskmaster.data.local.relation
 
 import androidx.room.Embedded
+import androidx.room.Junction
 import androidx.room.Relation
 import com.suhaas.taskmaster.data.local.entity.AreaEntity
 import com.suhaas.taskmaster.data.local.entity.AttachmentEntity
@@ -8,7 +9,9 @@ import com.suhaas.taskmaster.data.local.entity.ProjectEntity
 import com.suhaas.taskmaster.data.local.entity.ProjectHeadingEntity
 import com.suhaas.taskmaster.data.local.entity.ReminderEntity
 import com.suhaas.taskmaster.data.local.entity.SubtaskEntity
+import com.suhaas.taskmaster.data.local.entity.TagEntity
 import com.suhaas.taskmaster.data.local.entity.TaskEntity
+import com.suhaas.taskmaster.data.local.entity.TaskTagCrossRef
 import com.suhaas.taskmaster.data.local.entity.TimeSessionEntity
 
 data class TaskDetails(
@@ -55,7 +58,18 @@ data class TaskDetails(
         parentColumn = "id",
         entityColumn = "taskId"
     )
-    val timeSessions: List<TimeSessionEntity> = emptyList()
+    val timeSessions: List<TimeSessionEntity> = emptyList(),
+
+    @Relation(
+        parentColumn = "id",
+        entityColumn = "id",
+        associateBy = Junction(
+            value = TaskTagCrossRef::class,
+            parentColumn = "taskId",
+            entityColumn = "tagId"
+        )
+    )
+    val tags: List<TagEntity> = emptyList()
 )
 
 data class ProjectWithDetails(

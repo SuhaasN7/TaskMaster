@@ -275,6 +275,7 @@ private fun TaskRowContent(
 
     val hasMetadata = remember(task, showBelongsToBadge) {
         task.priority != Priority.NONE ||
+            task.tags.isNotEmpty() ||
             task.notes.isNotBlank() ||
             task.scheduledDateEpochDay != null ||
             task.scheduledTimeMinutes != null ||
@@ -363,6 +364,9 @@ private fun TaskRowContent(
                                 onDismiss = { showPriorityMenu = false }
                             )
                         }
+                    }
+                    task.tags.forEach { tag ->
+                        TagPill(name = tag.name)
                     }
                     if (showBelongsToBadge) {
                         val originProj = task.project
@@ -510,6 +514,37 @@ fun PriorityPill(
             fontWeight = FontWeight.SemiBold,
             color = accent,
             maxLines = 1,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+        )
+    }
+}
+
+@Composable
+fun TagPill(
+    name: String,
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val isEInk = LocalIsEInkTheme.current
+    Surface(
+        color = if (isEInk) {
+            MaterialTheme.colorScheme.surface
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+        },
+        shape = RoundedCornerShape(6.dp),
+        border = if (isEInk) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null,
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+    ) {
+        Text(
+            text = "#$name",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.secondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
         )
     }

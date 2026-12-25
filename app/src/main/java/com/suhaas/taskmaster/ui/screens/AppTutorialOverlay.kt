@@ -4,23 +4,14 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -56,7 +46,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,42 +54,37 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.suhaas.taskmaster.audio.LocalFeedbackManager
 import com.suhaas.taskmaster.audio.SoundCue
+import com.suhaas.taskmaster.domain.model.Area
 import com.suhaas.taskmaster.domain.model.Priority
-import com.suhaas.taskmaster.domain.model.ScheduleBucket
+import com.suhaas.taskmaster.domain.model.Project
 import com.suhaas.taskmaster.domain.nlp.TaskNaturalLanguageParser
+import com.suhaas.taskmaster.ui.components.AnimatedStrikeTitle
+import com.suhaas.taskmaster.ui.components.CircularCheckbox
+import com.suhaas.taskmaster.ui.components.PriorityPill
+import com.suhaas.taskmaster.ui.components.TagPill
 import com.suhaas.taskmaster.ui.icons.TaskMasterIcons
 import com.suhaas.taskmaster.ui.theme.GoogleSansFontFamily
 import com.suhaas.taskmaster.ui.theme.PriorityHighColor
 import com.suhaas.taskmaster.ui.theme.TaskMasterMotion
 import com.suhaas.taskmaster.ui.theme.Things3AnytimeTeal
 import com.suhaas.taskmaster.ui.theme.Things3Blue
-import com.suhaas.taskmaster.ui.theme.Things3EveningIndigo
 import com.suhaas.taskmaster.ui.theme.Things3LogbookGreen
 import com.suhaas.taskmaster.ui.theme.Things3PomodoroCoral
-import com.suhaas.taskmaster.ui.theme.Things3SomedayAmber
 import com.suhaas.taskmaster.ui.theme.Things3TodayYellow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
-private const val TUTORIAL_PAGE_COUNT = 5
+private const val TUTORIAL_PAGE_COUNT = 4
 
 @Composable
 fun AppTutorialOverlay(
@@ -131,27 +115,19 @@ fun AppTutorialOverlay(
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
-            // Top bar: step indicator + Skip
+            // Minimal top bar: page count + Skip
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 12.dp)
             ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                    shape = CircleShape
-                ) {
-                    Text(
-                        text = "${pagerState.currentPage + 1} of $TUTORIAL_PAGE_COUNT",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                    )
-                }
-
+                Text(
+                    text = "${pagerState.currentPage + 1} / $TUTORIAL_PAGE_COUNT",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.secondary
+                )
                 Spacer(Modifier.weight(1f))
-
                 AnimatedVisibility(
                     visible = !isLastPage,
                     enter = fadeIn(),
@@ -167,7 +143,7 @@ fun AppTutorialOverlay(
                 }
             }
 
-            // Swipeable interactive pages
+            // 4 crisp, to-the-point slides
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier
@@ -180,14 +156,13 @@ fun AppTutorialOverlay(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 22.dp, vertical = 6.dp)
+                        .padding(horizontal = 24.dp, vertical = 8.dp)
                 ) {
                     when (page) {
-                        0 -> InteractiveWelcomeSlide()
-                        1 -> InteractiveSmartAddSlide()
-                        2 -> InteractiveAreasProjectsSlide()
-                        3 -> InteractiveFocusTimerSlide()
-                        4 -> InteractiveGesturesAndFinishSlide(
+                        0 -> QuickCaptureSlide()
+                        1 -> AreasAndProjectsSlide()
+                        2 -> TimelineAndFocusSlide()
+                        3 -> ReadyToGoSlide(
                             addStarterTasks = addStarterTasks,
                             onToggleStarterTasks = { addStarterTasks = it }
                         )
@@ -195,13 +170,13 @@ fun AppTutorialOverlay(
                 }
             }
 
-            // Bottom dots + Back / Next / Get Started
+            // Bottom indicator + Back / Next / Get Started
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 22.dp)
-                    .padding(top = 8.dp, bottom = 18.dp)
+                    .padding(horizontal = 24.dp)
+                    .padding(top = 8.dp, bottom = 20.dp)
             ) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -210,30 +185,26 @@ fun AppTutorialOverlay(
                     repeat(TUTORIAL_PAGE_COUNT) { idx ->
                         val selected = idx == pagerState.currentPage
                         val width by animateDpAsState(
-                            targetValue = if (selected) 24.dp else 7.dp,
-                            animationSpec = TaskMasterMotion.emphasizedTween(220),
-                            label = "tutorialDotWidth"
+                            targetValue = if (selected) 22.dp else 7.dp,
+                            animationSpec = TaskMasterMotion.emphasizedTween(200),
+                            label = "tutDotW"
                         )
-                        val dotColor by animateColorAsState(
-                            targetValue = if (selected) {
-                                Things3Blue
-                            } else {
-                                MaterialTheme.colorScheme.outlineVariant
-                            },
-                            animationSpec = TaskMasterMotion.emphasizedTween(220),
-                            label = "tutorialDotColor"
+                        val color by animateColorAsState(
+                            targetValue = if (selected) Things3Blue else MaterialTheme.colorScheme.outlineVariant,
+                            animationSpec = TaskMasterMotion.emphasizedTween(200),
+                            label = "tutDotC"
                         )
                         Box(
                             modifier = Modifier
                                 .height(7.dp)
                                 .width(width)
                                 .clip(CircleShape)
-                                .background(dotColor)
+                                .background(color)
                         )
                     }
                 }
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(18.dp))
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -243,11 +214,9 @@ fun AppTutorialOverlay(
                     if (pagerState.currentPage > 0) {
                         TextButton(
                             onClick = {
-                                scope.launch {
-                                    pagerState.animateScrollToPage(pagerState.currentPage - 1)
-                                }
+                                scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
                             },
-                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                             shape = RoundedCornerShape(14.dp)
                         ) {
                             Text(
@@ -261,14 +230,10 @@ fun AppTutorialOverlay(
                     Button(
                         onClick = {
                             if (isLastPage) {
-                                if (addStarterTasks) {
-                                    onAddStarterTasks()
-                                }
+                                if (addStarterTasks) onAddStarterTasks()
                                 onFinish()
                             } else {
-                                scope.launch {
-                                    pagerState.animateScrollToPage(pagerState.currentPage + 1)
-                                }
+                                scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
                             }
                         },
                         shape = RoundedCornerShape(14.dp),
@@ -291,214 +256,36 @@ fun AppTutorialOverlay(
     }
 }
 
-// --- SLIDE 1: What TaskMaster Does (Interactive Checkoff with real sound + burst) ---
+// --- SLIDE 1: Type or Speak with @ and # ---
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun InteractiveWelcomeSlide() {
+private fun QuickCaptureSlide() {
     val feedback = LocalFeedbackManager.current
-    var demoChecked by remember { mutableStateOf(false) }
-    val burstProgress = remember { Animatable(0f) }
-
-    LaunchedEffect(demoChecked) {
-        if (demoChecked) {
-            burstProgress.snapTo(0f)
-            burstProgress.animateTo(1f, animationSpec = tween(420))
-        }
-    }
-
-    val checkScale by animateFloatAsState(
-        targetValue = if (demoChecked) 1f else 0.92f,
-        animationSpec = TaskMasterMotion.BouncySpringFloat,
-        label = "demoCheckScale"
-    )
-
-    TutorialVisualCard {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Things3Blue.copy(alpha = 0.14f))
-            ) {
-                Icon(
-                    imageVector = TaskMasterIcons.CheckCircle,
-                    contentDescription = null,
-                    tint = Things3Blue,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "TaskMaster",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "Calm, private daily planner",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.secondary
-                )
-            }
-            TutorialBadgePill("TRY IT", Things3Blue)
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        // Real interactive mini-task row
-        Surface(
-            color = if (demoChecked) {
-                Things3LogbookGreen.copy(alpha = 0.10f)
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f)
-            },
-            shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(
-                1.dp,
-                if (demoChecked) Things3LogbookGreen.copy(alpha = 0.35f) else Color.Transparent
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .clickable {
-                    val next = !demoChecked
-                    demoChecked = next
-                    if (next) {
-                        feedback.playCue(SoundCue.TASK_COMPLETE)
-                    } else {
-                        feedback.performLightTickHaptic()
-                    }
-                }
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp)
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(30.dp)
-                ) {
-                    if (demoChecked && burstProgress.value < 1f) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val r = size.minDimension * (0.38f + 0.25f * burstProgress.value)
-                            drawCircle(
-                                color = Things3LogbookGreen.copy(alpha = (1f - burstProgress.value) * 0.55f),
-                                radius = r,
-                                style = Stroke(width = 2.5.dp.toPx())
-                            )
-                        }
-                    }
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(22.dp)
-                            .graphicsLayer {
-                                scaleX = checkScale
-                                scaleY = checkScale
-                            }
-                            .clip(CircleShape)
-                            .background(if (demoChecked) Things3LogbookGreen else Color.Transparent)
-                            .border(
-                                width = 2.dp,
-                                color = if (demoChecked) Things3LogbookGreen else Things3Blue,
-                                shape = CircleShape
-                            )
-                    ) {
-                        if (demoChecked) {
-                            Icon(
-                                imageVector = TaskMasterIcons.Check,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Take a quick 5-minute walk",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = if (demoChecked) {
-                            MaterialTheme.colorScheme.secondary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                        textDecoration = if (demoChecked) TextDecoration.LineThrough else TextDecoration.None
-                    )
-                    Text(
-                        text = if (demoChecked) {
-                            "Nice! That's how finishing feels."
-                        } else {
-                            "Tap the circle to complete me"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (demoChecked) Things3LogbookGreen else Things3Blue
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            TutorialBadgePill("100% Offline", Things3LogbookGreen)
-            TutorialBadgePill("Zero Ads", Things3Blue)
-            TutorialBadgePill("Private on Device", Things3EveningIndigo)
-        }
-    }
-
-    Spacer(Modifier.height(22.dp))
-
-    SlideHeader(
-        title = "What TaskMaster Does",
-        subtitle = "One calm place for everything on your plate — capture tasks fast, organize your day, and finish with focus."
-    )
-}
-
-// --- SLIDE 2: Add & Plan Tasks (Live Smart Parser + 4 Smart Lists) ---
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun InteractiveSmartAddSlide() {
-    val feedback = LocalFeedbackManager.current
-    val samples = remember {
+    val demoAreas = remember { listOf(Area(id = 1, title = "Home")) }
+    val demoProjects = remember { listOf(Project(id = 2, title = "Goa Trip")) }
+    val examples = remember {
         listOf(
-            "Gym tomorrow 7am !high",
-            "Call Mom today 6pm",
-            "Learn guitar someday"
+            "Book flights tomorrow 10am @Goa Trip #errands",
+            "Pay bill Friday !high @Home #5min"
         )
     }
     var selectedIdx by remember { mutableIntStateOf(0) }
-    val activeInput = samples[selectedIdx]
-    val parsed = remember(activeInput) { TaskNaturalLanguageParser.parse(activeInput) }
-
-    val bucketInfo = remember(parsed.scheduleBucket, parsed.scheduledDateEpochDay) {
-        when {
-            parsed.scheduleBucket == ScheduleBucket.SOMEDAY -> Triple("Someday", TaskMasterIcons.Archive, Things3SomedayAmber)
-            parsed.scheduleBucket == ScheduleBucket.TODAY -> Triple("Today", TaskMasterIcons.Star, Things3TodayYellow)
-            parsed.scheduledDateEpochDay != null -> Triple("Upcoming", TaskMasterIcons.DateRange, PriorityHighColor)
-            else -> Triple("Inbox", TaskMasterIcons.Inbox, Things3Blue)
-        }
+    val parsed = remember(selectedIdx) {
+        TaskNaturalLanguageParser.parse(
+            input = examples[selectedIdx],
+            areas = demoAreas,
+            projects = demoProjects
+        )
     }
 
-    TutorialVisualCard {
+    CleanCard {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = "TAP AN EXAMPLE TO TEST SMART ADD",
+                text = "TAP TO PREVIEW SMART ADD",
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.secondary,
@@ -514,16 +301,14 @@ private fun InteractiveSmartAddSlide() {
 
         Spacer(Modifier.height(10.dp))
 
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            samples.forEachIndexed { idx, sample ->
-                val isSelected = idx == selectedIdx
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            examples.forEachIndexed { idx, text ->
+                val active = idx == selectedIdx
                 Surface(
-                    color = if (isSelected) Things3Blue else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    color = if (active) Things3Blue else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
+                        .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
                         .clickable {
                             selectedIdx = idx
@@ -531,11 +316,10 @@ private fun InteractiveSmartAddSlide() {
                         }
                 ) {
                     Text(
-                        text = sample,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Medium,
-                        color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        text = text,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
                     )
                 }
             }
@@ -543,756 +327,437 @@ private fun InteractiveSmartAddSlide() {
 
         Spacer(Modifier.height(12.dp))
 
-        // Live parsed output card
         AnimatedContent(
-            targetState = Triple(parsed, bucketInfo, activeInput),
-            transitionSpec = {
-                (fadeIn(TaskMasterMotion.emphasizedTween(180)) + scaleIn(initialScale = 0.97f))
-                    .togetherWith(fadeOut(TaskMasterMotion.emphasizedTween(120)))
-            },
-            label = "smartParsePreview"
-        ) { (result, bucket, _) ->
+            targetState = parsed,
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "nlpDemo"
+        ) { res ->
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Text(
-                        text = result.cleanTitle.ifBlank { result.originalText },
+                        text = res.cleanTitle,
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        TutorialChip(
-                            icon = bucket.second,
-                            label = "List: ${bucket.first}",
-                            tint = bucket.third
-                        )
-                        result.scheduledDateEpochDay?.let { day ->
-                            TutorialChip(
-                                icon = TaskMasterIcons.DateRange,
-                                label = formatEpochDay(day),
-                                tint = PriorityHighColor
-                            )
+                        res.priority?.let { PriorityPill(priority = it) }
+                        res.tagNames.forEach { TagPill(name = it) }
+                        res.matchedDestinationName?.let {
+                            MiniMetaChip("@$it", Things3AnytimeTeal)
                         }
-                        result.scheduledTimeMinutes?.let { mins ->
-                            TutorialChip(
-                                icon = TaskMasterIcons.Schedule,
-                                label = formatTimeMinutes(mins),
-                                tint = Things3Blue
-                            )
+                        res.scheduledDateEpochDay?.let {
+                            MiniMetaChip(formatEpochDay(it), Things3Blue)
                         }
-                        val parsedPriority = result.priority
-                        if (parsedPriority != null && parsedPriority != Priority.NONE) {
-                            TutorialChip(
-                                icon = TaskMasterIcons.Flag,
-                                label = parsedPriority.label,
-                                tint = PriorityHighColor
-                            )
+                        res.scheduledTimeMinutes?.let {
+                            MiniMetaChip(formatTimeMinutes(it), Things3Blue)
                         }
                     }
                 }
             }
         }
-
-        Spacer(Modifier.height(10.dp))
-
-        Text(
-            text = "Inbox = quick dump · Today = now · Upcoming = dated · Someday = later",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.secondary
-        )
     }
 
-    Spacer(Modifier.height(22.dp))
+    Spacer(Modifier.height(26.dp))
 
-    SlideHeader(
-        title = "Type or Speak — Auto-Sorted",
-        subtitle = "Tap + anywhere to add tasks by typing or tapping the Mic. Dates, times, and priority are detected and filed into the right list."
+    CleanSlideHeader(
+        title = "Type or Speak Naturally",
+        subtitle = "Tap + anywhere to add tasks. Use @ for Areas/Projects, # for tags, and + Next to jot down multiple tasks fast."
     )
 }
 
-// --- SLIDE 3: Areas vs. Projects (Interactive Hierarchy Visualizer) ---
+// --- SLIDE 2: Areas vs Projects ---
 
-private data class SortExample(
-    val taskTitle: String,
-    val areaName: String,
-    val areaTint: Color,
-    val projectName: String?,
-    val reason: String
-)
-
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun InteractiveAreasProjectsSlide() {
+private fun AreasAndProjectsSlide() {
     val feedback = LocalFeedbackManager.current
-    val examples = remember {
-        listOf(
-            SortExample(
-                taskTitle = "Book flight tickets",
-                areaName = "Personal",
-                areaTint = Things3EveningIndigo,
-                projectName = "Plan Goa Trip",
-                reason = "Part of a specific goal with a finish line → put it inside a Project."
-            ),
-            SortExample(
-                taskTitle = "Pay electricity bill",
-                areaName = "Home",
-                areaTint = Things3AnytimeTeal,
-                projectName = null,
-                reason = "Ongoing household responsibility with no end date → put it right in an Area."
-            ),
-            SortExample(
-                taskTitle = "Design launch deck",
-                areaName = "Work",
-                areaTint = Things3Blue,
-                projectName = "App v1 Launch",
-                reason = "Multi-step deliverable → track inside a Project, then Complete & archive to Logbook."
-            )
-        )
-    }
-    var selectedIdx by remember { mutableIntStateOf(0) }
-    val active = examples[selectedIdx]
+    var showProjectExample by remember { mutableStateOf(true) }
 
-    TutorialVisualCard {
-        // Side-by-side simple definitions
+    CleanCard {
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            DefinitionTile(
-                icon = TaskMasterIcons.Folder,
-                tint = Things3EveningIndigo,
-                title = "Area",
-                desc = "Ongoing life pillar\n(Work, Home, Health)",
-                modifier = Modifier.weight(1f)
-            )
-            DefinitionTile(
-                icon = TaskMasterIcons.Checklist,
-                tint = Things3Blue,
-                title = "Project",
-                desc = "Goal with a finish line\n(Archives when done)",
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        Spacer(Modifier.height(12.dp))
-
-        Text(
-            text = "TAP A TASK TO SEE WHERE IT BELONGS",
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.secondary
-        )
-        Spacer(Modifier.height(8.dp))
-
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            examples.forEachIndexed { idx, ex ->
-                val selected = idx == selectedIdx
-                Surface(
-                    color = if (selected) ex.areaTint else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable {
-                            selectedIdx = idx
-                            feedback.performLightTickHaptic()
-                        }
-                ) {
+            Surface(
+                color = if (!showProjectExample) {
+                    MaterialTheme.colorScheme.surfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                },
+                shape = RoundedCornerShape(12.dp),
+                border = if (!showProjectExample) BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f)) else null,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable {
+                        showProjectExample = false
+                        feedback.performLightTickHaptic()
+                    }
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text("🏠 Area", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(3.dp))
                     Text(
-                        text = ex.taskTitle,
+                        text = "Ongoing life pillar (Work, Home, Health)",
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Medium,
-                        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        color = MaterialTheme.colorScheme.secondary
                     )
                 }
             }
-        }
 
-        Spacer(Modifier.height(12.dp))
-
-        // Animated hierarchy preview
-        AnimatedContent(
-            targetState = active,
-            transitionSpec = {
-                fadeIn(TaskMasterMotion.emphasizedTween(180))
-                    .togetherWith(fadeOut(TaskMasterMotion.emphasizedTween(120)))
-            },
-            label = "areaProjectHierarchy"
-        ) { item ->
             Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
+                color = if (showProjectExample) {
+                    Things3AnytimeTeal.copy(alpha = 0.14f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                },
+                shape = RoundedCornerShape(12.dp),
+                border = if (showProjectExample) BorderStroke(1.dp, Things3AnytimeTeal.copy(alpha = 0.55f)) else null,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable {
+                        showProjectExample = true
+                        feedback.performLightTickHaptic()
+                    }
             ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(12.dp)
-                ) {
-                    // Level 1: Area
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = TaskMasterIcons.Folder,
-                            contentDescription = null,
-                            tint = item.areaTint,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "${item.areaName} (Area)",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = item.areaTint
-                        )
-                    }
-                    // Level 2: Optional Project
-                    if (item.projectName != null) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(start = 18.dp)
-                        ) {
-                            Icon(
-                                imageVector = TaskMasterIcons.Checklist,
-                                contentDescription = null,
-                                tint = Things3Blue,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = "${item.projectName} (Project)",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Things3Blue
-                            )
-                        }
-                    }
-                    // Level 3: Task
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(start = if (item.projectName != null) 36.dp else 18.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(13.dp)
-                                .border(1.6.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                        )
-                        Spacer(Modifier.width(7.dp))
-                        Text(
-                            text = item.taskTitle,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    Spacer(Modifier.height(2.dp))
+                Column(modifier = Modifier.padding(12.dp)) {
                     Text(
-                        text = item.reason,
+                        text = "✈️ Project",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Things3AnytimeTeal
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = "Colored goal with a finish line",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.secondary
                     )
                 }
             }
         }
-    }
 
-    Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(12.dp))
 
-    SlideHeader(
-        title = "Areas vs. Projects",
-        subtitle = "Open the sidebar to create Areas for life pillars and Projects for finishable goals — and drag projects straight into Areas."
-    )
-}
-
-// --- SLIDE 4: Focus Timer (Live Interactive Mini-Timer) ---
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun InteractiveFocusTimerSlide() {
-    val feedback = LocalFeedbackManager.current
-    val presets = remember { listOf(5 to "5m", 15 to "15m", 25 to "25m", 10 to "Custom 10m") }
-    var selectedPresetIdx by remember { mutableIntStateOf(2) } // 25m
-    val totalSeconds = presets[selectedPresetIdx].first * 60
-    var remainingSeconds by remember(selectedPresetIdx) { mutableIntStateOf(totalSeconds) }
-    var isRunning by remember(selectedPresetIdx) { mutableStateOf(false) }
-
-    LaunchedEffect(isRunning, selectedPresetIdx) {
-        while (isRunning && remainingSeconds > 0) {
-            delay(1000L)
-            remainingSeconds = (remainingSeconds - 1).coerceAtLeast(0)
-            if (remainingSeconds == 0) {
-                isRunning = false
-                feedback.playCue(SoundCue.POMODORO_COMPLETE)
+        AnimatedContent(
+            targetState = showProjectExample,
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "areaVsProjDemo"
+        ) { isProj ->
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(if (isProj) Things3AnytimeTeal else Things3Blue)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isProj) "Book flight tickets" else "Pay electricity bill",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = if (isProj) {
+                                "✈️ Goa Trip · Project color appears on Timeline"
+                            } else {
+                                "🏠 Home · Ongoing task with no finish line"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isProj) Things3AnytimeTeal else MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                }
             }
         }
     }
 
-    val accent = if (selectedPresetIdx == 0 || selectedPresetIdx == 1) Things3AnytimeTeal else Things3PomodoroCoral
-    val progress by animateFloatAsState(
-        targetValue = if (totalSeconds > 0) remainingSeconds.toFloat() / totalSeconds.toFloat() else 1f,
-        animationSpec = TaskMasterMotion.emphasizedTween(300),
-        label = "demoTimerProgress"
-    )
+    Spacer(Modifier.height(26.dp))
 
-    TutorialVisualCard {
+    CleanSlideHeader(
+        title = "Areas & Colored Projects",
+        subtitle = "Keep ongoing areas clean with emojis, and use colored Projects for goals — they archive neatly into Logbook when complete."
+    )
+}
+
+// --- SLIDE 3: Today Timeline + Split-Flap Focus Timer ---
+
+@Composable
+private fun TimelineAndFocusSlide() {
+    val feedback = LocalFeedbackManager.current
+    var demoDone by remember { mutableStateOf(false) }
+    var timerRunning by remember { mutableStateOf(false) }
+    var demoSeconds by remember { mutableIntStateOf(25 * 60) }
+
+    LaunchedEffect(timerRunning) {
+        while (timerRunning && demoSeconds > 0) {
+            delay(1000L)
+            demoSeconds -= 1
+        }
+    }
+
+    val formatted = formatDurationTimer(demoSeconds)
+    val digits = formatted.replace(":", "")
+
+    CleanCard {
+        // Mini timeline card with real Bubble Pop checkoff
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(
-                imageVector = TaskMasterIcons.Schedule,
-                contentDescription = null,
-                tint = Things3Blue,
-                modifier = Modifier.size(18.dp)
+            Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(46.dp)) {
+                Text(
+                    text = "2:00 PM",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Things3PomodoroCoral
+                )
+                Text(
+                    text = "1h",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Box(
+                modifier = Modifier
+                    .size(9.dp)
+                    .clip(CircleShape)
+                    .background(Things3PomodoroCoral)
             )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = "Tap any task's clock icon",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
+            Spacer(Modifier.width(10.dp))
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.weight(1f)
-            )
-            TutorialBadgePill("TRY TIMER", accent)
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        // Ascending preset chips + Custom
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            presets.forEachIndexed { idx, (_, label) ->
-                val selected = idx == selectedPresetIdx
-                Surface(
-                    color = if (selected) accent else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable {
-                            selectedPresetIdx = idx
-                            isRunning = false
-                            feedback.performLightTickHaptic()
-                        }
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                 ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Medium,
-                        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    CircularCheckbox(
+                        checked = demoDone,
+                        onCheckedChange = {
+                            demoDone = !demoDone
+                            if (demoDone) feedback.playCue(SoundCue.TASK_COMPLETE)
+                            else feedback.performLightTickHaptic()
+                        },
+                        uncheckedBorderColor = Things3Blue,
+                        checkedFillColor = Things3Blue
                     )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        AnimatedStrikeTitle(
+                            text = "Deep work sprint",
+                            completed = demoDone
+                        )
+                        Text(
+                            text = if (demoDone) "Completed!" else "Tap circle or try timer below",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
                 }
             }
         }
 
         Spacer(Modifier.height(14.dp))
 
-        // Live mini circular timer + play/pause button
+        // Compact Split-Flap mini-timer preview
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-            modifier = Modifier.fillMaxWidth()
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                .padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(116.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                val trackColor = MaterialTheme.colorScheme.surfaceVariant
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val stroke = 7.dp.toPx()
-                    val inset = stroke / 2f
-                    val arcSize = Size(
-                        width = (size.width - stroke).coerceAtLeast(0f),
-                        height = (size.height - stroke).coerceAtLeast(0f)
-                    )
-                    drawArc(
-                        color = trackColor,
-                        startAngle = 0f,
-                        sweepAngle = 360f,
-                        useCenter = false,
-                        topLeft = Offset(inset, inset),
-                        size = arcSize,
-                        style = Stroke(width = stroke, cap = StrokeCap.Round)
-                    )
-                    drawArc(
-                        color = accent,
-                        startAngle = -90f,
-                        sweepAngle = 360f * progress,
-                        useCenter = false,
-                        topLeft = Offset(inset, inset),
-                        size = arcSize,
-                        style = Stroke(width = stroke, cap = StrokeCap.Round)
-                    )
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (digits.length >= 4) {
+                    MiniFlapTile(digits[0])
+                    MiniFlapTile(digits[1])
                     Text(
-                        text = formatDurationTimer(remainingSeconds),
-                        style = TextStyle(
-                            fontFamily = GoogleSansFontFamily,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface
+                        text = ":",
+                        style = TextStyle(fontFamily = GoogleSansFontFamily, fontSize = 18.sp, fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.padding(horizontal = 2.dp)
                     )
-                    Text(
-                        text = if (isRunning) "Focusing" else "Ready",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = accent
-                    )
+                    MiniFlapTile(digits[2])
+                    MiniFlapTile(digits[3])
                 }
             }
-
-            Spacer(Modifier.width(20.dp))
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        isRunning = !isRunning
-                        feedback.performLightTickHaptic()
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = accent,
-                        contentColor = Color.White
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isRunning) TaskMasterIcons.Pause else TaskMasterIcons.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (isRunning) "Pause" else "Start",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
+            Button(
+                onClick = {
+                    timerRunning = !timerRunning
+                    feedback.performLightTickHaptic()
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Things3PomodoroCoral,
+                    contentColor = Color.White
+                ),
+                shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+            ) {
+                Icon(
+                    imageVector = if (timerRunning) TaskMasterIcons.Pause else TaskMasterIcons.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(Modifier.width(4.dp))
                 Text(
-                    text = "Pomodoro · Custom · Stopwatch\nChime + 1-tap Break when done",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.secondary
+                    text = if (timerRunning) "Pause" else "Try Flip",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
                 )
             }
         }
     }
 
-    Spacer(Modifier.height(22.dp))
+    Spacer(Modifier.height(26.dp))
 
-    SlideHeader(
-        title = "Focus Timer Built In",
-        subtitle = "Tap the clock icon on any task to open the timer ready when you are. Set any custom duration, hear a gentle chime, and start breaks in 1 tap."
+    CleanSlideHeader(
+        title = "Timeline & Split-Flap Focus",
+        subtitle = "Switch Today between List and Timeline in one tap, and tap any task's clock to launch your Ring or Split-Flap Focus Timer."
     )
 }
 
-// --- SLIDE 5: Everyday Gestures (Live Swipe-to-Trash + Undo + Starter Tasks Toggle) ---
+@Composable
+private fun MiniFlapTile(ch: Char) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(7.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        modifier = Modifier.size(width = 28.dp, height = 38.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = ch.toString(),
+                style = TextStyle(
+                    fontFamily = GoogleSansFontFamily,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+            )
+        }
+    }
+}
+
+// --- SLIDE 4: Essentials & Ready ---
 
 @Composable
-private fun InteractiveGesturesAndFinishSlide(
+private fun ReadyToGoSlide(
     addStarterTasks: Boolean,
     onToggleStarterTasks: (Boolean) -> Unit
 ) {
-    val feedback = LocalFeedbackManager.current
-    var isTrashed by remember { mutableStateOf(false) }
-    var dragOffsetX by remember { mutableFloatStateOf(0f) }
-
-    TutorialVisualCard {
-        Text(
-            text = "TRY SWIPING LEFT TO DELETE",
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.secondary
-        )
-        Spacer(Modifier.height(8.dp))
-
-        AnimatedContent(
-            targetState = isTrashed,
-            transitionSpec = {
-                (fadeIn(TaskMasterMotion.emphasizedTween(180)) + scaleIn(initialScale = 0.96f))
-                    .togetherWith(fadeOut(TaskMasterMotion.emphasizedTween(140)) + scaleOut(targetScale = 0.96f))
-            },
-            label = "swipeDemoState"
-        ) { trashed ->
-            if (!trashed) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(PriorityHighColor.copy(alpha = 0.16f))
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.End,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
-                    ) {
-                        Icon(
-                            imageVector = TaskMasterIcons.Delete,
-                            contentDescription = null,
-                            tint = PriorityHighColor,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "Trash",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = PriorityHighColor
-                        )
-                    }
-
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .offset { IntOffset(dragOffsetX.roundToInt(), 0) }
-                            .draggable(
-                                orientation = Orientation.Horizontal,
-                                state = rememberDraggableState { delta ->
-                                    dragOffsetX = (dragOffsetX + delta).coerceIn(-240f, 0f)
-                                },
-                                onDragStopped = {
-                                    if (dragOffsetX < -95f) {
-                                        isTrashed = true
-                                        dragOffsetX = 0f
-                                        feedback.playCue(SoundCue.SWIPE_DELETE)
-                                    } else {
-                                        dragOffsetX = 0f
-                                    }
-                                }
-                            )
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .border(1.8.dp, Things3Blue, CircleShape)
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                text = "← Swipe me left to test Trash",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Icon(
-                                imageVector = TaskMasterIcons.Delete,
-                                contentDescription = "Move demo task to Trash",
-                                tint = PriorityHighColor.copy(alpha = 0.8f),
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .clickable {
-                                        isTrashed = true
-                                        dragOffsetX = 0f
-                                        feedback.playCue(SoundCue.SWIPE_DELETE)
-                                    }
-                            )
-                        }
-                    }
-                }
-            } else {
-                Surface(
-                    color = MaterialTheme.colorScheme.inverseSurface,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                    ) {
-                        Icon(
-                            imageVector = TaskMasterIcons.Restore,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.inverseOnSurface,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "Kept safely in Trash for 30 days",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.inverseOnSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(
-                            onClick = {
-                                isTrashed = false
-                                feedback.performLightTickHaptic()
-                            },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = "Undo",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Things3TodayYellow
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            TutorialListRow(
-                icon = TaskMasterIcons.MoreHoriz,
-                tint = Things3Blue,
-                title = "Top-right ⋯ menu",
-                desc = "Bulk Select, Priority Filter & Focus Timer"
+    CleanCard {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            CompactTipRow(
+                icon = TaskMasterIcons.Delete,
+                tint = PriorityHighColor,
+                title = "Swipe left to Trash",
+                subtitle = "Kept safely for 30 days with instant Undo"
             )
-            TutorialListRow(
+            CompactTipRow(
                 icon = TaskMasterIcons.Star,
                 tint = Things3TodayYellow,
                 title = "Home Screen Widgets",
-                desc = "Check off Today tasks & view daily focus live"
+                subtitle = "Check off Today's list live from your home screen"
             )
-            TutorialListRow(
+            CompactTipRow(
                 icon = TaskMasterIcons.Settings,
-                tint = Things3AnytimeTeal,
-                title = "Settings & Replay",
-                desc = "Theme, sounds, JSON backup & Quick Tutorial"
+                tint = Things3LogbookGreen,
+                title = "100% Offline & Private",
+                subtitle = "Theme, sounds & JSON backup in Settings"
             )
         }
     }
 
     Spacer(Modifier.height(14.dp))
 
-    // Opt-in Starter Practice Tasks toggle
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         border = BorderStroke(
             1.dp,
-            if (addStarterTasks) Things3Blue.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            if (addStarterTasks) Things3Blue.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable { onToggleStarterTasks(!addStarterTasks) }
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
             Checkbox(
                 checked = addStarterTasks,
                 onCheckedChange = onToggleStarterTasks,
                 colors = CheckboxDefaults.colors(checkedColor = Things3Blue)
             )
-            Spacer(Modifier.width(4.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Add 3 practice tasks to Inbox",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "Try the clock timer, drag-to-reorder & swipe Undo",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.secondary
-                )
-            }
+            Text(
+                text = "Add 3 starter practice tasks to Inbox",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
         }
     }
 
-    Spacer(Modifier.height(14.dp))
+    Spacer(Modifier.height(20.dp))
 
-    SlideHeader(
-        title = "You're All Set!",
-        subtitle = "Replay this guide anytime from Settings → Quick Tutorial."
+    CleanSlideHeader(
+        title = "You're Ready",
+        subtitle = "Clean, fast, and completely yours."
     )
 }
 
 @Composable
-private fun DefinitionTile(
-    icon: ImageVector,
-    tint: Color,
-    title: String,
-    desc: String,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        color = tint.copy(alpha = 0.09f),
-        shape = RoundedCornerShape(12.dp),
-        modifier = modifier
-    ) {
-        Column(modifier = Modifier.padding(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(15.dp)
-                )
-                Spacer(Modifier.width(5.dp))
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = tint
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = desc,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
-            )
-        }
-    }
-}
-
-@Composable
-private fun TutorialVisualCard(
-    content: @Composable () -> Unit
-) {
+private fun CleanCard(content: @Composable () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(22.dp),
-        border = BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-        ),
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-        ) {
+        Column(modifier = Modifier.padding(16.dp)) {
             content()
         }
     }
 }
 
 @Composable
-private fun SlideHeader(
-    title: String,
-    subtitle: String
-) {
+private fun CleanSlideHeader(title: String, subtitle: String) {
     Text(
         text = title,
         style = MaterialTheme.typography.headlineSmall,
@@ -1305,101 +770,63 @@ private fun SlideHeader(
         text = subtitle,
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.secondary,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.padding(horizontal = 4.dp)
+        textAlign = TextAlign.Center
     )
 }
 
 @Composable
-private fun TutorialListRow(
+private fun CompactTipRow(
     icon: ImageVector,
     tint: Color,
     title: String,
-    desc: String
+    subtitle: String
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(32.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(tint.copy(alpha = 0.14f))
+                .background(tint.copy(alpha = 0.13f))
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = tint,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(17.dp)
             )
         }
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = desc,
+                text = subtitle,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.secondary
+                color = MaterialTheme.colorScheme.secondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
 }
 
 @Composable
-private fun TutorialBadgePill(
-    label: String,
-    tint: Color
-) {
+private fun MiniMetaChip(label: String, tint: Color) {
     Surface(
         color = tint.copy(alpha = 0.12f),
-        shape = CircleShape
+        shape = RoundedCornerShape(6.dp)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Medium,
             color = tint,
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
         )
-    }
-}
-
-@Composable
-private fun TutorialChip(
-    icon: ImageVector,
-    label: String,
-    tint: Color
-) {
-    Surface(
-        color = tint.copy(alpha = 0.12f),
-        shape = RoundedCornerShape(10.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(13.dp)
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Medium,
-                color = tint
-            )
-        }
     }
 }

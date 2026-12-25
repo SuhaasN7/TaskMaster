@@ -8,7 +8,9 @@ import com.suhaas.taskmaster.data.local.entity.ProjectEntity
 import com.suhaas.taskmaster.data.local.entity.ProjectHeadingEntity
 import com.suhaas.taskmaster.data.local.entity.ReminderEntity
 import com.suhaas.taskmaster.data.local.entity.SubtaskEntity
+import com.suhaas.taskmaster.data.local.entity.TagEntity
 import com.suhaas.taskmaster.data.local.entity.TaskEntity
+import com.suhaas.taskmaster.data.local.entity.TaskTagCrossRef
 import com.suhaas.taskmaster.data.local.entity.TimeSessionEntity
 import com.suhaas.taskmaster.data.preferences.AppPreferencesRepository
 import com.suhaas.taskmaster.domain.model.AppPreferences
@@ -65,6 +67,8 @@ class TaskMasterBackupManager @Inject constructor(
         val reminders = backupDao.getAllRemindersOnce()
         val attachments = backupDao.getAllAttachmentsOnce()
         val timeSessions = backupDao.getAllTimeSessionsOnce()
+        val tags = backupDao.getAllTagsOnce()
+        val taskTags = backupDao.getAllTaskTagsOnce()
         val prefs = preferencesRepository.preferences.value
 
         val root = JSONObject().apply {
@@ -80,6 +84,8 @@ class TaskMasterBackupManager @Inject constructor(
             put("reminders", JSONArray().apply { reminders.forEach { put(it.toJson()) } })
             put("attachments", JSONArray().apply { attachments.forEach { put(it.toJson()) } })
             put("timeSessions", JSONArray().apply { timeSessions.forEach { put(it.toJson()) } })
+            put("tags", JSONArray().apply { tags.forEach { put(it.toJson()) } })
+            put("taskTags", JSONArray().apply { taskTags.forEach { put(it.toJson()) } })
         }
 
         val summary = BackupSummary(
@@ -107,6 +113,8 @@ class TaskMasterBackupManager @Inject constructor(
         val reminders = root.optJSONArray("reminders").toList { it.toReminderEntity() }
         val attachments = root.optJSONArray("attachments").toList { it.toAttachmentEntity() }
         val timeSessions = root.optJSONArray("timeSessions").toList { it.toTimeSessionEntity() }
+        val tags = root.optJSONArray("tags").toList { it.toTagEntity() }
+        val taskTags = root.optJSONArray("taskTags").toList { it.toTaskTagCrossRef() }
         val restoredPrefs = root.optJSONObject("preferences")?.toAppPreferences()
 
         // Cancel any currently scheduled reminders before replacing DB rows
@@ -114,6 +122,8 @@ class TaskMasterBackupManager @Inject constructor(
         existingReminders.forEach { reminderScheduler.cancelReminder(it.id) }
 
         transactionRunner.runInTransaction {
+            backupDao.clearTaskTags()
+            backupDao.clearTags()
             backupDao.clearTimeSessions()
             backupDao.clearAttachments()
             backupDao.clearReminders()
@@ -137,6 +147,8 @@ class TaskMasterBackupManager @Inject constructor(
             if (reminders.isNotEmpty()) backupDao.insertReminders(reminders)
             if (attachments.isNotEmpty()) backupDao.insertAttachments(attachments)
             if (timeSessions.isNotEmpty()) backupDao.insertTimeSessions(timeSessions)
+            if (tags.isNotEmpty()) backupDao.insertTags(tags)
+            if (taskTags.isNotEmpty()) backupDao.insertTaskTags(taskTags)
         }
 
         restoredPrefs?.let {
@@ -444,6 +456,28 @@ class TaskMasterBackupManager @Inject constructor(
         elapsedSeconds = optInt("elapsedSeconds", 0),
         notes = optString("notes", ""),
         createdAt = optLong("createdAt", System.currentTimeMillis())
+    )
+
+    private fun TagEntity.toJson() = JSONObject().apply {
+        put("id", id)
+        put("name", name)
+        put("createdAt", createdAt)
+    }
+
+    private fun JSONObject.toTagEntity() = TagEntity(
+        id = getLong("id"),
+        name = getString("name"),
+        createdAt = optLong("createdAt", System.currentTimeMillis())
+    )
+
+    private fun TaskTagCrossRef.toJson() = JSONObject().apply {
+        put("taskId", taskId)
+        put("tagId", tagId)
+    }
+
+    private fun JSONObject.toTaskTagCrossRef() = TaskTagCrossRef(
+        taskId = getLong("taskId"),
+        tagId = getLong("tagId")
     )
 
     companion object {

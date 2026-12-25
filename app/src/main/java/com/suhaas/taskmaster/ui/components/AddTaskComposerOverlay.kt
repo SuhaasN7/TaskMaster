@@ -16,6 +16,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -83,17 +85,20 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -114,6 +119,11 @@ import com.suhaas.taskmaster.domain.model.RecurrenceFrequency
 import com.suhaas.taskmaster.domain.model.RecurrenceMode
 import com.suhaas.taskmaster.domain.model.RecurrenceRule
 import com.suhaas.taskmaster.domain.model.ScheduleBucket
+import com.suhaas.taskmaster.domain.model.Tag
+import com.suhaas.taskmaster.domain.nlp.ActiveAutocompleteTrigger
+import com.suhaas.taskmaster.domain.nlp.AutocompleteSuggestion
+import com.suhaas.taskmaster.domain.nlp.AutocompleteTriggerKind
+import com.suhaas.taskmaster.domain.nlp.ComposerTokenAutocomplete
 import com.suhaas.taskmaster.domain.nlp.ParsedTaskInput
 import com.suhaas.taskmaster.domain.nlp.ParsedTokenKind
 import com.suhaas.taskmaster.domain.nlp.TaskNaturalLanguageParser
@@ -152,6 +162,7 @@ private enum class DetailAccordionRow {
     REPEAT,
     PRIORITY,
     BELONGS_TO,
+    TAGS,
     REMINDER,
     SUBTASKS,
     ATTACHMENTS
@@ -171,6 +182,7 @@ fun AddTaskComposerOverlay(
     defaultProjectId: Long?,
     areas: List<Area>,
     projects: List<Project>,
+    availableTags: List<Tag> = emptyList(),
     headingsProvider: (Long) -> Flow<List<ProjectHeading>> = { flowOf(emptyList()) },
     onCreateArea: (String, (Long) -> Unit) -> Unit = { _, _ -> },
     onCreateProject: (String, Long?, (Long) -> Unit) -> Unit = { _, _, _ -> },
@@ -185,7 +197,11 @@ fun AddTaskComposerOverlay(
     val titleFocusRequester = remember { FocusRequester() }
 
     // Draft form state
-    var titleText by remember { mutableStateOf("") }
+    var titleFieldValue by remember { mutableStateOf(TextFieldValue("")) }
+    val titleText = titleFieldValue.text
+    fun updateTitleText(newText: String) {
+        titleFieldValue = TextFieldValue(newText, selection = TextRange(newText.length))
+    }
     var notesText by remember { mutableStateOf("") }
     var selectedBucket by remember { mutableStateOf(defaultBucket) }
     var scheduledEpochDay by remember { mutableStateOf<Long?>(null) }
@@ -203,6 +219,7 @@ fun AddTaskComposerOverlay(
     var newSubtaskInput by remember { mutableStateOf("") }
     var draftReminders by remember { mutableStateOf<List<DraftReminder>>(emptyList()) }
     var draftAttachments by remember { mutableStateOf<List<DraftAttachment>>(emptyList()) }
+    var draftTagNames by remember { mutableStateOf<List<String>>(emptyList()) }
     var nlpEnabled by remember(appPrefs.nlpEnabledByDefault) { mutableStateOf(appPrefs.nlpEnabledByDefault) }
     var rapidAddedCount by remember { mutableIntStateOf(0) }
 
@@ -270,7 +287,7 @@ fun AddTaskComposerOverlay(
     fun applyParsedToManualDraft() {
         val parsed = parsedInput ?: return
         if (!parsed.hasMatches) return
-        titleText = parsed.cleanTitle
+        updateTitleText(parsed.cleanTitle)
         parsed.scheduleBucket?.let { selectedBucket = it }
         parsed.scheduledDateEpochDay?.let { scheduledEpochDay = it }
         parsed.scheduledTimeMinutes?.let { scheduledTimeMinutes = it }
@@ -292,6 +309,9 @@ fun AddTaskComposerOverlay(
             }
         }
         parsed.recurrenceRule?.let { recurrenceRule = it }
+        if (parsed.tagNames.isNotEmpty()) {
+            draftTagNames = (draftTagNames + parsed.tagNames).distinct()
+        }
         resolveParsedReminder(
             parsed = parsed,
             resolvedDateEpochDay = parsed.scheduledDateEpochDay ?: scheduledEpochDay,
@@ -304,7 +324,7 @@ fun AddTaskComposerOverlay(
 
     fun resetDraft(preserveDayOnly: Boolean = false) {
         val todayEpoch = LocalDate.now().toEpochDay()
-        titleText = ""
+        updateTitleText("")
         notesText = ""
         val resolvedDefaultDay = defaultScheduledEpochDay ?: when (defaultBucket) {
             ScheduleBucket.TODAY, ScheduleBucket.EVENING -> todayEpoch
@@ -331,6 +351,7 @@ fun AddTaskComposerOverlay(
         newSubtaskInput = ""
         draftReminders = emptyList()
         draftAttachments = emptyList()
+        draftTagNames = emptyList()
         nlpEnabled = appPrefs.nlpEnabledByDefault
         expandedRow = null
         if (!preserveDayOnly) {
@@ -378,6 +399,10 @@ fun AddTaskComposerOverlay(
 
         val pendingSubtask = newSubtaskInput.trim()
         val finalSubtasks = if (pendingSubtask.isNotEmpty()) draftSubtasks + pendingSubtask else draftSubtasks
+        val finalTags = (draftTagNames + parsed?.tagNames.orEmpty())
+            .map { Tag.normalizeName(it) }
+            .filter { it.isNotEmpty() }
+            .distinct()
         onSaveDraft(
             NewTaskDraft(
                 title = finalTitle,
@@ -396,7 +421,8 @@ fun AddTaskComposerOverlay(
                 recurrenceRule = finalRecurrence,
                 subtasks = finalSubtasks,
                 reminders = finalReminders,
-                attachments = draftAttachments
+                attachments = draftAttachments,
+                tagNames = finalTags
             )
         )
         if (keepOpenForNext) {
@@ -510,7 +536,7 @@ fun AddTaskComposerOverlay(
                 ?.firstOrNull()
                 ?.trim()
             if (!spoken.isNullOrEmpty()) {
-                titleText = mergeVoiceTranscript(titleText, spoken)
+                updateTitleText(mergeVoiceTranscript(titleText, spoken))
                 if (appPrefs.nlpEnabledByDefault) {
                     nlpEnabled = true
                 }
@@ -525,7 +551,7 @@ fun AddTaskComposerOverlay(
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, java.util.Locale.getDefault())
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak your task (e.g. Buy milk tomorrow 6pm)")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak your task (e.g. Buy milk tomorrow @Home #errands)")
         }
         runCatching {
             voiceLauncher.launch(intent)
@@ -537,6 +563,51 @@ fun AddTaskComposerOverlay(
     val effectiveBucket = parsedInput?.scheduleBucket ?: selectedBucket
     val effectiveScheduledEpochDay = parsedInput?.scheduledDateEpochDay ?: scheduledEpochDay
     val effectivePriority = parsedInput?.priority ?: selectedPriority
+
+    val activeAutocompleteTrigger = remember(titleFieldValue, nlpEnabled, stage, areas, projects) {
+        if (stage == ComposerStage.FAB || !nlpEnabled) {
+            null
+        } else {
+            ComposerTokenAutocomplete.detectActiveTrigger(
+                text = titleFieldValue.text,
+                cursorIndex = titleFieldValue.selection.end,
+                areas = areas,
+                projects = projects
+            )
+        }
+    }
+    val autocompleteSuggestions = remember(
+        activeAutocompleteTrigger,
+        areas,
+        projects,
+        availableTags,
+        titleText,
+        draftTagNames
+    ) {
+        val trigger = activeAutocompleteTrigger ?: return@remember emptyList()
+        ComposerTokenAutocomplete.buildSuggestions(
+            trigger = trigger,
+            areas = areas,
+            projects = projects,
+            tags = availableTags,
+            fullText = titleText,
+            alreadyAttachedTagNames = draftTagNames
+        )
+    }
+
+    fun onPickAutocompleteSuggestion(suggestion: AutocompleteSuggestion) {
+        val trigger = activeAutocompleteTrigger ?: return
+        val (updatedText, updatedCursor) = ComposerTokenAutocomplete.applySuggestion(
+            text = titleFieldValue.text,
+            trigger = trigger,
+            suggestion = suggestion
+        )
+        titleFieldValue = TextFieldValue(
+            text = updatedText,
+            selection = TextRange(updatedCursor)
+        )
+        feedbackManager.performLightTickHaptic()
+    }
 
     val nlpSummaryText = remember(parsedInput) {
         val p = parsedInput?.takeIf { it.hasMatches } ?: return@remember ""
@@ -550,7 +621,8 @@ fun AddTaskComposerOverlay(
                 add(if (rule.interval == 1) freq else "Every ${rule.interval} ${intervalUnit(rule.frequency, rule.interval)}")
             }
             p.priority?.let { add("${it.label} priority") }
-            p.matchedDestinationName?.let { add(it) }
+            p.matchedDestinationName?.let { add("@$it") }
+            if (p.tagNames.isNotEmpty()) add(p.tagNames.joinToString(" ") { "#$it" })
             p.reminderOffsetMinutesBefore?.let { add("Remind ${it}m before") }
             p.reminderRelativeFromNowMinutes?.let { add("Remind in ${it}m") }
         }.joinToString(" · ")
@@ -571,6 +643,7 @@ fun AddTaskComposerOverlay(
         draftSubtasks,
         draftReminders,
         draftAttachments,
+        draftTagNames,
         areas,
         projects
     ) {
@@ -595,6 +668,7 @@ fun AddTaskComposerOverlay(
                 add("Due ${formatEpochDay(it)}$t")
             }
             if (recurrenceRule.isRecurring) add("Repeats")
+            if (draftTagNames.isNotEmpty()) add(draftTagNames.joinToString(" ") { "#$it" })
             if (draftSubtasks.isNotEmpty()) add("${draftSubtasks.size} subtasks")
             if (draftReminders.isNotEmpty()) add("${draftReminders.size} reminder${if (draftReminders.size > 1) "s" else ""}")
             if (draftAttachments.isNotEmpty()) add("${draftAttachments.size} attachment${if (draftAttachments.size > 1) "s" else ""}")
@@ -602,7 +676,8 @@ fun AddTaskComposerOverlay(
     }
 
     val primaryHighlightColor = MaterialTheme.colorScheme.primary
-    val nlpVisualTransformation = remember(parsedInput, primaryHighlightColor) {
+    val secondaryHighlightColor = MaterialTheme.colorScheme.secondary
+    val nlpVisualTransformation = remember(parsedInput, primaryHighlightColor, secondaryHighlightColor) {
         val spans = parsedInput?.spans.orEmpty()
         if (spans.isEmpty()) {
             VisualTransformation.None
@@ -620,6 +695,7 @@ fun AddTaskComposerOverlay(
                                 ParsedTokenKind.RECURRENCE -> Things3EveningIndigo
                                 ParsedTokenKind.PRIORITY -> Things3DeadlineRed
                                 ParsedTokenKind.DESTINATION -> Things3AnytimeTeal
+                                ParsedTokenKind.TAG -> secondaryHighlightColor
                                 ParsedTokenKind.REMINDER -> Things3SomedayAmber
                             }
                             addStyle(
@@ -983,8 +1059,8 @@ fun AddTaskComposerOverlay(
                                             )
                                         }
                                         BasicTextField(
-                                            value = titleText,
-                                            onValueChange = { titleText = it },
+                                            value = titleFieldValue,
+                                            onValueChange = { titleFieldValue = it },
                                             textStyle = titleStyle.copy(
                                                 color = MaterialTheme.colorScheme.onSurface
                                             ),
@@ -1107,6 +1183,26 @@ fun AddTaskComposerOverlay(
                                     .padding(horizontal = 16.dp)
                                     .padding(top = 4.dp, bottom = 28.dp)
                             ) {
+                                // Inline @ / # autocomplete card when typing in Full Details
+                                AnimatedVisibility(
+                                    visible = stage == ComposerStage.FULL &&
+                                        activeAutocompleteTrigger != null &&
+                                        autocompleteSuggestions.isNotEmpty(),
+                                    enter = expandVertically(TaskMasterMotion.emphasizedTween(180)) + fadeIn(),
+                                    exit = shrinkVertically(TaskMasterMotion.emphasizedTween(140)) + fadeOut()
+                                ) {
+                                    val trigger = activeAutocompleteTrigger
+                                    if (trigger != null && autocompleteSuggestions.isNotEmpty()) {
+                                        ComposerAutocompleteCard(
+                                            triggerKind = trigger.kind,
+                                            suggestions = autocompleteSuggestions,
+                                            maxListHeight = 200.dp,
+                                            onSelect = ::onPickAutocompleteSuggestion,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
+
                                 // Group 1: When · Deadline · Repeat
                                 GroupedDetailsCard {
                                     val whenValue = formatScheduleRangeSummary(
@@ -1508,6 +1604,43 @@ fun AddTaskComposerOverlay(
                                                 }
                                             }
                                         }
+                                    }
+
+                                    InsetRowDivider()
+
+                                    val draftTagSummary = if (draftTagNames.isEmpty()) {
+                                        "Add"
+                                    } else {
+                                        draftTagNames.joinToString(" ") { "#$it" }
+                                    }
+                                    AccordionDetailRow(
+                                        icon = TaskMasterIcons.Tag,
+                                        iconTint = MaterialTheme.colorScheme.secondary,
+                                        label = "Tags",
+                                        value = draftTagSummary,
+                                        valueTint = MaterialTheme.colorScheme.secondary,
+                                        isConfigured = draftTagNames.isNotEmpty(),
+                                        expanded = expandedRow == DetailAccordionRow.TAGS,
+                                        onToggle = {
+                                            expandedRow = if (expandedRow == DetailAccordionRow.TAGS) null else DetailAccordionRow.TAGS
+                                        }
+                                    ) {
+                                        TagSelectorSection(
+                                            availableTagNames = availableTags.map { it.name },
+                                            selectedTagNames = draftTagNames,
+                                            onToggleTagName = { tagName ->
+                                                draftTagNames = if (tagName in draftTagNames) {
+                                                    draftTagNames - tagName
+                                                } else {
+                                                    draftTagNames + tagName
+                                                }
+                                            },
+                                            onCreateTagName = { tagName ->
+                                                if (tagName !in draftTagNames) {
+                                                    draftTagNames = draftTagNames + tagName
+                                                }
+                                            }
+                                        )
                                     }
                                 }
 
@@ -2005,6 +2138,41 @@ fun AddTaskComposerOverlay(
                 }
             }
         }
+
+        // Floating @Area/Project & #Tag autocomplete card positioned directly ABOVE the Mini Card
+        // so the Android keyboard never covers it.
+        val showMiniAutocomplete = stage == ComposerStage.MINI &&
+            visualStage == ComposerStage.MINI &&
+            activeAutocompleteTrigger != null &&
+            autocompleteSuggestions.isNotEmpty()
+        val maxPopupHeight = (maxHeight - containerBottomPadding - containerHeight - statusTop - 20.dp)
+            .coerceIn(112.dp, 240.dp)
+
+        AnimatedVisibility(
+            visible = showMiniAutocomplete,
+            enter = fadeIn(TaskMasterMotion.emphasizedTween(150)) +
+                slideInVertically(TaskMasterMotion.emphasizedTween(170)) { it / 4 },
+            exit = fadeOut(TaskMasterMotion.emphasizedTween(120)) +
+                slideOutVertically(TaskMasterMotion.emphasizedTween(130)) { it / 5 },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(
+                    end = containerEndPadding,
+                    bottom = containerBottomPadding + containerHeight + 8.dp
+                )
+                .width(containerWidth)
+        ) {
+            val trigger = activeAutocompleteTrigger
+            if (trigger != null && autocompleteSuggestions.isNotEmpty()) {
+                ComposerAutocompleteCard(
+                    triggerKind = trigger.kind,
+                    suggestions = autocompleteSuggestions,
+                    maxListHeight = (maxPopupHeight - 36.dp).coerceAtLeast(80.dp),
+                    onSelect = ::onPickAutocompleteSuggestion,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
     }
 
     // Modal Pickers for Stage 2
@@ -2295,4 +2463,212 @@ internal fun mergeVoiceTranscript(existingTitle: String, transcript: String): St
         }
     }
     return "$existing $cleaned"
+}
+
+@Composable
+private fun ComposerAutocompleteCard(
+    triggerKind: AutocompleteTriggerKind,
+    suggestions: List<AutocompleteSuggestion>,
+    maxListHeight: androidx.compose.ui.unit.Dp,
+    onSelect: (AutocompleteSuggestion) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isEInk = LocalIsEInkTheme.current
+    val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    val containerColor = if (isLight && !isEInk) {
+        Color.White
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val borderColor = if (isEInk) {
+        MaterialTheme.colorScheme.outline
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isLight) 0.55f else 0.7f)
+    }
+
+    Surface(
+        color = containerColor,
+        shape = RoundedCornerShape(20.dp),
+        shadowElevation = if (isEInk) 0.dp else 10.dp,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = if (triggerKind == AutocompleteTriggerKind.BELONGS_TO) {
+                        "Projects & Areas"
+                    } else {
+                        "Tags"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                Text(
+                    text = "Tap to insert",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f)
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxListHeight)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                suggestions.forEach { item ->
+                    when (item) {
+                        is AutocompleteSuggestion.ProjectItem -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onSelect(item) }
+                                    .padding(horizontal = 10.dp, vertical = 9.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(item.project.resolvedColor())
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = item.project.title,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontSize = 15.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = item.parentAreaTitle?.let { "Project · $it" } ?: "Project",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        is AutocompleteSuggestion.AreaItem -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onSelect(item) }
+                                    .padding(horizontal = 10.dp, vertical = 9.dp)
+                            ) {
+                                val emoji = item.area.iconName?.takeIf { it.isNotBlank() }
+                                if (emoji != null) {
+                                    Text(
+                                        text = emoji,
+                                        fontSize = 15.sp,
+                                        modifier = Modifier.padding(end = 8.dp)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = TaskMasterIcons.Folder,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier
+                                            .padding(end = 8.dp)
+                                            .size(16.dp)
+                                    )
+                                }
+                                Text(
+                                    text = item.area.title,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontSize = 15.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Area",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        is AutocompleteSuggestion.ExistingTag -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onSelect(item) }
+                                    .padding(horizontal = 10.dp, vertical = 9.dp)
+                            ) {
+                                Icon(
+                                    imageVector = TaskMasterIcons.Tag,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = item.tag.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontSize = 15.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        is AutocompleteSuggestion.CreateTag -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onSelect(item) }
+                                    .padding(horizontal = 10.dp, vertical = 9.dp)
+                            ) {
+                                Icon(
+                                    imageVector = TaskMasterIcons.Add,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Create #${item.normalizedName}",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

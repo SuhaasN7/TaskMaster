@@ -7,6 +7,7 @@ import com.suhaas.taskmaster.domain.model.RecurrenceFrequency
 import com.suhaas.taskmaster.domain.model.RecurrenceMode
 import com.suhaas.taskmaster.domain.model.RecurrenceRule
 import com.suhaas.taskmaster.domain.model.ScheduleBucket
+import com.suhaas.taskmaster.domain.model.Tag
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.Month
@@ -18,6 +19,7 @@ enum class ParsedTokenKind {
     RECURRENCE,
     PRIORITY,
     DESTINATION,
+    TAG,
     REMINDER
 }
 
@@ -37,6 +39,7 @@ data class ParsedTaskInput(
     val areaId: Long? = null,
     val projectId: Long? = null,
     val matchedDestinationName: String? = null,
+    val tagNames: List<String> = emptyList(),
     val recurrenceRule: RecurrenceRule? = null,
     val reminderOffsetMinutesBefore: Int? = null,
     val reminderRelativeFromNowMinutes: Int? = null,
@@ -55,14 +58,17 @@ data class ParsedTaskInput(
  * - Recurrence: `daily`, `every day`, `every 2 weeks`, `every other day`, `every mon and wed`, `every weekday`, `monthly`, `yearly`
  * - Deadlines: `due friday`, `due tomorrow`, `by dec 25`, `deadline next week`
  * - Reminders: `remind 15m before`, `remind me 1h before`, `remind in 30m`
- * - Priority: `!high`, `!med`, `!low`, `p1`, `p2`, `p3`, `!!!`, `!!`
- * - Areas / Projects: `#Work`, `#Personal`, `#Launch v1` (matched against saved Areas & Projects)
+ * - Priority: `!high`, `!med`, `!low`, `p1`, `p2`, `p3`, `!!!`, `!!`, `high priority`
+ * - Belongs To (Areas / Projects): `@Work`, `@Personal`, `@Launch v1`, or spoken `at Work` / `in Launch v1`
+ * - Tags: `#errands`, `#5min`, `#waiting`, or spoken `hashtag errands` / `tag 5min`
  */
 object TaskNaturalLanguageParser {
 
     private val PRIORITY_HIGH_REGEX = Regex("""(?i)(?:(?<!\S)!!!(?!\S)|(?<!\S)!high\b|\bp1\b|\bhigh\s+priority\b)""")
     private val PRIORITY_MEDIUM_REGEX = Regex("""(?i)(?:(?<!\S)!!(?!\S)|(?<!\S)!med(?:ium)?\b|\bp2\b|\bmed(?:ium)?\s+priority\b)""")
     private val PRIORITY_LOW_REGEX = Regex("""(?i)(?:(?<!\S)!low\b|\bp3\b|\blow\s+priority\b)""")
+    private val HASHTAG_TOKEN_REGEX = Regex("""(?<!\S)#([A-Za-z0-9][A-Za-z0-9_-]{0,29})(?=\s|$|[,.;!?])""")
+    private val SPOKEN_TAG_REGEX = Regex("""(?i)\b(?:hashtag|tag)\s+([A-Za-z0-9][A-Za-z0-9_-]{0,29})\b""")
 
     private val REMIND_BEFORE_REGEX = Regex(
         """(?i)\bremind(?:\s+me)?\s+(\d+)\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours)\s+before\b"""
@@ -150,24 +156,54 @@ object TaskNaturalLanguageParser {
             }
         }
 
-        // 2. Destination (#Project or #Area — longest match first)
+        // 2. Belongs To Destination (@Project or @Area — typed '@' or voice "at/in <Name>", longest match first)
         var areaId: Long? = null
         var projectId: Long? = null
         var matchedDestName: String? = null
-        if (input.contains('#') && (projects.isNotEmpty() || areas.isNotEmpty())) {
+        if (projects.isNotEmpty() || areas.isNotEmpty()) {
             val candidates = buildList {
                 projects.forEach { p -> add(DestinationCandidate(p.title, areaId = p.areaId, projectId = p.id)) }
                 areas.forEach { a -> add(DestinationCandidate(a.title, areaId = a.id, projectId = null)) }
             }.sortedByDescending { it.title.length }
 
-            for (candidate in candidates) {
-                val range = findHashtagMatch(input, candidate.title, used)
-                if (range != null && claim(range, ParsedTokenKind.DESTINATION)) {
-                    areaId = candidate.areaId
-                    projectId = candidate.projectId
-                    matchedDestName = candidate.title
-                    break
+            if (input.contains('@')) {
+                for (candidate in candidates) {
+                    val range = findAtDestinationMatch(input, candidate.title, used)
+                    if (range != null && claim(range, ParsedTokenKind.DESTINATION)) {
+                        areaId = candidate.areaId
+                        projectId = candidate.projectId
+                        matchedDestName = candidate.title
+                        break
+                    }
                 }
+            }
+            if (matchedDestName == null) {
+                for (candidate in candidates) {
+                    val range = findSpokenDestinationMatch(input, candidate.title, used)
+                    if (range != null && claim(range, ParsedTokenKind.DESTINATION)) {
+                        areaId = candidate.areaId
+                        projectId = candidate.projectId
+                        matchedDestName = candidate.title
+                        break
+                    }
+                }
+            }
+        }
+
+        // 2.5 Tags (#errands, #5min, or spoken "hashtag errands" / "tag 5min")
+        val extractedTags = LinkedHashSet<String>()
+        if (input.contains('#')) {
+            HASHTAG_TOKEN_REGEX.findAll(input).forEach { match ->
+                val normalized = Tag.normalizeName(match.groupValues[1])
+                if (normalized.isNotEmpty() && claim(match.range, ParsedTokenKind.TAG)) {
+                    extractedTags.add(normalized)
+                }
+            }
+        }
+        SPOKEN_TAG_REGEX.findAll(input).forEach { match ->
+            val normalized = Tag.normalizeName(match.groupValues[1])
+            if (normalized.isNotEmpty() && claim(match.range, ParsedTokenKind.TAG)) {
+                extractedTags.add(normalized)
             }
         }
 
@@ -446,6 +482,7 @@ object TaskNaturalLanguageParser {
             areaId = areaId,
             projectId = projectId,
             matchedDestinationName = matchedDestName,
+            tagNames = extractedTags.toList(),
             recurrenceRule = recurrenceRule,
             reminderOffsetMinutesBefore = reminderOffsetBefore,
             reminderRelativeFromNowMinutes = reminderRelativeFromNow,
@@ -479,16 +516,26 @@ object TaskNaturalLanguageParser {
         val projectId: Long?
     )
 
-    private fun findHashtagMatch(input: String, targetTitle: String, used: BooleanArray): IntRange? {
+    private fun findAtDestinationMatch(input: String, targetTitle: String, used: BooleanArray): IntRange? {
         val trimmedTarget = targetTitle.trim()
         if (trimmedTarget.isEmpty()) return null
         val escaped = Regex.escape(trimmedTarget)
         val compactEscaped = Regex.escape(trimmedTarget.replace(" ", ""))
         val pattern = if (trimmedTarget.contains(' ')) {
-            Regex("""(?i)(?<!\S)#(?:$escaped|$compactEscaped)(?=\s|$|[,.;!?])""")
+            Regex("""(?i)(?<!\S)@(?:$escaped|$compactEscaped)(?=\s|$|[,.;!?])""")
         } else {
-            Regex("""(?i)(?<!\S)#$escaped(?=\s|$|[,.;!?])""")
+            Regex("""(?i)(?<!\S)@$escaped(?=\s|$|[,.;!?])""")
         }
+        return pattern.findAll(input)
+            .map { it.range }
+            .firstOrNull { range -> range.all { idx -> !used[idx] } }
+    }
+
+    private fun findSpokenDestinationMatch(input: String, targetTitle: String, used: BooleanArray): IntRange? {
+        val trimmedTarget = targetTitle.trim()
+        if (trimmedTarget.isEmpty()) return null
+        val escaped = Regex.escape(trimmedTarget)
+        val pattern = Regex("""(?i)\b(?:at|in)\s+$escaped(?=\s|$|[,.;!?])""")
         return pattern.findAll(input)
             .map { it.range }
             .firstOrNull { range -> range.all { idx -> !used[idx] } }

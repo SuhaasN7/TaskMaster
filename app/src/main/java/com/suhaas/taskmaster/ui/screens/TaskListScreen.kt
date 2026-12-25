@@ -58,6 +58,7 @@ import com.suhaas.taskmaster.domain.model.Priority
 import com.suhaas.taskmaster.domain.model.Project
 import com.suhaas.taskmaster.domain.model.ProjectHeading
 import com.suhaas.taskmaster.domain.model.ScheduleBucket
+import com.suhaas.taskmaster.domain.model.Tag
 import com.suhaas.taskmaster.domain.model.Task
 import com.suhaas.taskmaster.ui.components.AddTaskComposerOverlay
 import com.suhaas.taskmaster.ui.components.AnimatedIconButton
@@ -114,6 +115,7 @@ fun TaskListScreen(
     defaultProjectId: Long? = null,
     areas: List<Area> = emptyList(),
     projects: List<Project> = emptyList(),
+    tags: List<Tag> = emptyList(),
     headingsProvider: (Long) -> Flow<List<ProjectHeading>> = { flowOf(emptyList()) },
     onCreateArea: (String, (Long) -> Unit) -> Unit = { _, _ -> },
     onCreateProject: (String, Long?, (Long) -> Unit) -> Unit = { _, _, _ -> },
@@ -768,6 +770,7 @@ fun TaskListScreen(
                 defaultProjectId = defaultProjectId,
                 areas = areas,
                 projects = projects,
+                availableTags = tags,
                 headingsProvider = headingsProvider,
                 onCreateArea = onCreateArea,
                 onCreateProject = onCreateProject,

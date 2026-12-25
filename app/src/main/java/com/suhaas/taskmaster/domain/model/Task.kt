@@ -35,7 +35,8 @@ data class Task(
     val subtasks: List<Subtask> = emptyList(),
     val reminders: List<Reminder> = emptyList(),
     val attachments: List<Attachment> = emptyList(),
-    val timeSessions: List<TimeSession> = emptyList()
+    val timeSessions: List<TimeSession> = emptyList(),
+    val tags: List<Tag> = emptyList()
 ) {
     val isCompleted: Boolean
         get() = status == TaskStatus.COMPLETED

@@ -17,6 +17,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -435,6 +437,7 @@ fun TodayTimelineContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UnscheduledDayTray(
     tasks: List<Task>,
@@ -529,10 +532,10 @@ private fun UnscheduledDayTray(
                                     completed = task.isCompleted
                                 )
                                 val origin = task.project?.title ?: task.area?.title
-                                if (task.priority != Priority.NONE || origin != null) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
+                                if (task.priority != Priority.NONE || task.tags.isNotEmpty() || origin != null) {
+                                    FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
                                         modifier = Modifier.padding(top = 2.dp)
                                     ) {
                                         if (task.priority != Priority.NONE) {
@@ -551,6 +554,9 @@ private fun UnscheduledDayTray(
                                                     onDismiss = { showPriorityMenu = false }
                                                 )
                                             }
+                                        }
+                                        task.tags.forEach { tag ->
+                                            TagPill(name = tag.name)
                                         }
                                         if (origin != null) {
                                             Text(
@@ -644,6 +650,7 @@ private fun TimelineGapRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TimelineBlockRow(
     block: TimelineBlock,
@@ -802,9 +809,9 @@ private fun TimelineBlockRow(
                         val rangeLabel = "${formatTimeMinutes(block.startMinutes)} – ${formatTimeMinutes(block.endMinutes)}"
                         val origin = task.project?.title ?: task.area?.title
                         val metaLine = if (origin != null) "$rangeLabel · $origin" else rangeLabel
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
                             modifier = Modifier.padding(top = 3.dp)
                         ) {
                             if (task.priority != Priority.NONE) {
@@ -823,6 +830,9 @@ private fun TimelineBlockRow(
                                         onDismiss = { showPriorityMenu = false }
                                     )
                                 }
+                            }
+                            task.tags.forEach { tag ->
+                                TagPill(name = tag.name)
                             }
                             Text(
                                 text = metaLine,

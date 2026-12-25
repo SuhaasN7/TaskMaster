@@ -834,4 +834,19 @@ object TaskMasterIcons {
             }
         }
     }
+
+    val Tag: ImageVector by lazy {
+        icon("Tag") {
+            strokePath(width = 2.0f) {
+                moveTo(9.5f, 4.5f)
+                lineTo(7.5f, 19.5f)
+                moveTo(16.5f, 4.5f)
+                lineTo(14.5f, 19.5f)
+                moveTo(4.5f, 9.2f)
+                lineTo(19.5f, 9.2f)
+                moveTo(3.8f, 14.8f)
+                lineTo(18.8f, 14.8f)
+            }
+        }
+    }
 }

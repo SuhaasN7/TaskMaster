@@ -3,13 +3,17 @@ package com.suhaas.taskmaster.data.repository
 import com.suhaas.taskmaster.data.local.DatabaseTransactionRunner
 import com.suhaas.taskmaster.data.local.dao.AreaDao
 import com.suhaas.taskmaster.data.local.dao.AttachmentDao
+import com.suhaas.taskmaster.data.local.dao.NoOpTagDao
 import com.suhaas.taskmaster.data.local.dao.ProjectDao
 import com.suhaas.taskmaster.data.local.dao.ReminderDao
 import com.suhaas.taskmaster.data.local.dao.SubtaskDao
+import com.suhaas.taskmaster.data.local.dao.TagDao
 import com.suhaas.taskmaster.data.local.dao.TaskDao
 import com.suhaas.taskmaster.data.local.dao.TimeSessionDao
 import com.suhaas.taskmaster.data.local.entity.SubtaskEntity
+import com.suhaas.taskmaster.data.local.entity.TagEntity
 import com.suhaas.taskmaster.data.local.entity.TaskEntity
+import com.suhaas.taskmaster.data.local.entity.TaskTagCrossRef
 import com.suhaas.taskmaster.data.mapper.toDomain
 import com.suhaas.taskmaster.data.mapper.toEntity
 import com.suhaas.taskmaster.domain.model.Area
@@ -24,6 +28,7 @@ import com.suhaas.taskmaster.domain.model.RecurrenceRule
 import com.suhaas.taskmaster.domain.model.Reminder
 import com.suhaas.taskmaster.domain.model.ScheduleBucket
 import com.suhaas.taskmaster.domain.model.Subtask
+import com.suhaas.taskmaster.domain.model.Tag
 import com.suhaas.taskmaster.domain.model.Task
 import com.suhaas.taskmaster.domain.model.TaskStatus
 import com.suhaas.taskmaster.domain.model.TimeSession
@@ -45,7 +50,8 @@ class TaskRepository @Inject constructor(
     private val reminderDao: ReminderDao,
     private val attachmentDao: AttachmentDao,
     private val timeSessionDao: TimeSessionDao,
-    private val transactionRunner: DatabaseTransactionRunner = DatabaseTransactionRunner.NoOp
+    private val transactionRunner: DatabaseTransactionRunner = DatabaseTransactionRunner.NoOp,
+    private val tagDao: TagDao = NoOpTagDao
 ) {
     fun getTasks(): Flow<List<Task>> =
         taskDao.getAllTaskDetails().map { list ->
@@ -232,6 +238,10 @@ class TaskRepository @Inject constructor(
                 )
             }
 
+            if (draft.tagNames.isNotEmpty()) {
+                attachTagNamesInternal(taskId = taskId, rawTagNames = draft.tagNames, nowMillis = now)
+            }
+
             CreatedTaskResult(
                 taskId = taskId,
                 title = cleanTitle,
@@ -239,6 +249,54 @@ class TaskRepository @Inject constructor(
                 createdReminders = insertedReminders
             )
         }
+
+    // --- Tags ---
+
+    fun getTags(): Flow<List<Tag>> =
+        tagDao.getAllTags().map { list -> list.map { it.toDomain() } }
+
+    suspend fun getOrCreateTag(rawName: String): Tag? {
+        val normalized = Tag.normalizeName(rawName)
+        if (normalized.isEmpty()) return null
+        val existing = tagDao.findByNameIgnoreCase(normalized)
+        if (existing != null) return existing.toDomain()
+        val now = System.currentTimeMillis()
+        val insertedId = tagDao.insertTag(TagEntity(name = normalized, createdAt = now))
+        return if (insertedId > 0L) {
+            Tag(id = insertedId, name = normalized, createdAt = now)
+        } else {
+            tagDao.findByNameIgnoreCase(normalized)?.toDomain()
+        }
+    }
+
+    suspend fun addTagToTask(taskId: Long, rawName: String) {
+        val tag = getOrCreateTag(rawName) ?: return
+        tagDao.insertTaskTagCrossRef(TaskTagCrossRef(taskId = taskId, tagId = tag.id))
+    }
+
+    suspend fun removeTagFromTask(taskId: Long, tagId: Long) {
+        tagDao.deleteTaskTagCrossRef(taskId = taskId, tagId = tagId)
+    }
+
+    suspend fun deleteTag(tag: Tag) {
+        tagDao.deleteTag(tag.toEntity())
+    }
+
+    private suspend fun attachTagNamesInternal(taskId: Long, rawTagNames: List<String>, nowMillis: Long) {
+        val uniqueNormalized = rawTagNames.mapNotNull { Tag.normalizeName(it).takeIf(String::isNotEmpty) }.distinct()
+        uniqueNormalized.forEach { name ->
+            val existing = tagDao.findByNameIgnoreCase(name)
+            val tagId = if (existing != null) {
+                existing.id
+            } else {
+                val id = tagDao.insertTag(TagEntity(name = name, createdAt = nowMillis))
+                if (id > 0L) id else tagDao.findByNameIgnoreCase(name)?.id ?: -1L
+            }
+            if (tagId > 0L) {
+                tagDao.insertTaskTagCrossRef(TaskTagCrossRef(taskId = taskId, tagId = tagId))
+            }
+        }
+    }
 
     suspend fun toggleComplete(task: Task, completionDate: LocalDate = LocalDate.now()) {
         transactionRunner.runInTransaction {

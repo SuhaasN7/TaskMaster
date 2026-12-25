@@ -20,6 +20,7 @@ fun InboxScreen(
     val tasks by viewModel.inboxTasks.collectAsStateWithLifecycle()
     val areas by viewModel.areas.collectAsStateWithLifecycle()
     val projects by viewModel.activeProjects.collectAsStateWithLifecycle()
+    val tags by viewModel.tags.collectAsStateWithLifecycle()
 
     TaskListScreen(
         title = "Inbox",
@@ -28,6 +29,7 @@ fun InboxScreen(
         tasks = tasks,
         areas = areas,
         projects = projects,
+        tags = tags,
         headingsProvider = viewModel::headingsForProject,
         onCreateArea = { title, cb -> viewModel.addArea(title, onCreated = cb) },
         onCreateProject = { title, areaId, cb -> viewModel.addProject(title, areaId, onCreated = cb) },
