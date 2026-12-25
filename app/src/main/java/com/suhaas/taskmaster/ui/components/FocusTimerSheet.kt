@@ -160,6 +160,7 @@ fun FocusTimerSheet(
     elapsedSeconds: Int,
     linkedTask: Task?,
     dailyStats: DailyFocusStats = DailyFocusStats(),
+    suggestedMinutes: Int? = null,
     completionPrompt: PomodoroCompletionPrompt? = null,
     onDismissCompletionPrompt: () -> Unit = {},
     onCustomMinutesChange: (Int) -> Unit = {},
@@ -173,23 +174,45 @@ fun FocusTimerSheet(
 ) {
     val appPrefs = LocalAppPreferences.current
     val defaultFocusSeconds = appPrefs.defaultPomodoroMinutes * 60
+    val clampedSuggested = suggestedMinutes?.coerceIn(1, 180)
 
     var selectedMode by remember(activeSession?.mode) {
         mutableStateOf(activeSession?.mode ?: TimeTrackingMode.POMODORO)
     }
-    var selectedPhase by remember(activeSession?.phase) {
-        mutableStateOf(activeSession?.phase ?: PomodoroPhase.FOCUS)
+    var selectedPhase by remember(activeSession?.phase, clampedSuggested) {
+        val initialPhase = when {
+            activeSession != null -> activeSession.phase
+            clampedSuggested == 5 -> PomodoroPhase.SHORT_BREAK
+            clampedSuggested == 15 && appPrefs.defaultPomodoroMinutes != 15 -> PomodoroPhase.LONG_BREAK
+            else -> PomodoroPhase.FOCUS
+        }
+        mutableStateOf(initialPhase)
     }
-    var customMinutes by remember(appPrefs.lastCustomPomodoroMinutes) {
-        mutableIntStateOf(appPrefs.lastCustomPomodoroMinutes.coerceIn(1, 180))
+    var customMinutes by remember(appPrefs.lastCustomPomodoroMinutes, clampedSuggested) {
+        val initialCustom = if (activeSession == null && clampedSuggested != null) {
+            clampedSuggested
+        } else {
+            appPrefs.lastCustomPomodoroMinutes.coerceIn(1, 180)
+        }
+        mutableIntStateOf(initialCustom)
     }
-    var isCustomSelected by remember(activeSession?.id, activeSession?.targetDurationSeconds, defaultFocusSeconds) {
+    var isCustomSelected by remember(
+        activeSession?.id,
+        activeSession?.targetDurationSeconds,
+        defaultFocusSeconds,
+        clampedSuggested
+    ) {
         val activeCustom = activeSession != null &&
             activeSession.mode == TimeTrackingMode.POMODORO &&
             activeSession.phase == PomodoroPhase.FOCUS &&
             activeSession.targetDurationSeconds != null &&
             activeSession.targetDurationSeconds != defaultFocusSeconds
-        mutableStateOf(activeCustom)
+        val suggestedNeedsCustom = activeSession == null &&
+            clampedSuggested != null &&
+            clampedSuggested != appPrefs.defaultPomodoroMinutes &&
+            clampedSuggested != 5 &&
+            clampedSuggested != 15
+        mutableStateOf(activeCustom || suggestedNeedsCustom)
     }
     var showCustomInputDialog by remember { mutableStateOf(false) }
 

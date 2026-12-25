@@ -385,6 +385,87 @@ class TaskViewModelTest {
         }
     }
 
+    @Test
+    fun overdueTasksTriageMovesBetweenTodayTomorrowAndSomeday() = runTest {
+        val todayDate = LocalDate.of(2026, 12, 25)
+        val todayEpoch = todayDate.toEpochDay()
+        val yesterdayEpoch = todayEpoch - 1L
+        val tomorrowEpoch = todayEpoch + 1L
+        val clock = FakeClockProvider(
+            currentMillis = todayDate.atTime(14, 15).toInstant(ZoneOffset.UTC).toEpochMilli()
+        )
+        val taskDao = FakeTaskDao()
+        val viewModel = createViewModel(taskDao = taskDao, clock = clock)
+        val collectors = listOf(
+            backgroundScope.launch { viewModel.tasks.collect {} },
+            backgroundScope.launch { viewModel.todayTasks.collect {} },
+            backgroundScope.launch { viewModel.upcomingTasks.collect {} },
+            backgroundScope.launch { viewModel.somedayTasks.collect {} },
+            backgroundScope.launch { viewModel.overdueTasks.collect {} }
+        )
+
+        try {
+            viewModel.addTask("Overdue 1", scheduledDateEpochDay = yesterdayEpoch, scheduleBucket = ScheduleBucket.SCHEDULED)
+            viewModel.addTask("Overdue 2", scheduledDateEpochDay = yesterdayEpoch, scheduleBucket = ScheduleBucket.SCHEDULED)
+            viewModel.addTask("Overdue 3", scheduledDateEpochDay = yesterdayEpoch, scheduleBucket = ScheduleBucket.SCHEDULED)
+            viewModel.addTask("Today item", scheduledDateEpochDay = todayEpoch, scheduleBucket = ScheduleBucket.TODAY)
+            runCurrent()
+
+            assertEquals(3, viewModel.overdueTasks.value.size)
+
+            val t1 = viewModel.overdueTasks.value.first { it.title == "Overdue 1" }
+            val t2 = viewModel.overdueTasks.value.first { it.title == "Overdue 2" }
+            val t3 = viewModel.overdueTasks.value.first { it.title == "Overdue 3" }
+
+            viewModel.moveTaskToDate(t1, todayEpoch)
+            viewModel.moveTaskToDate(t2, tomorrowEpoch)
+            viewModel.moveTaskToSomeday(t3)
+            runCurrent()
+
+            assertEquals(0, viewModel.overdueTasks.value.size)
+            assertTrue(viewModel.todayTasks.value.any { it.title == "Overdue 1" && it.scheduledDateEpochDay == todayEpoch })
+            assertTrue(viewModel.upcomingTasks.value.any { it.title == "Overdue 2" && it.scheduledDateEpochDay == tomorrowEpoch })
+            assertTrue(viewModel.somedayTasks.value.any { it.title == "Overdue 3" && it.scheduledDateEpochDay == null })
+        } finally {
+            collectors.forEach { it.cancel() }
+            viewModel.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun scheduleTaskTimeSlotSetsStartAndEndTimeOnTargetDay() = runTest {
+        val todayDate = LocalDate.of(2026, 12, 25)
+        val todayEpoch = todayDate.toEpochDay()
+        val tomorrowEpoch = todayEpoch + 1L
+        val clock = FakeClockProvider(
+            currentMillis = todayDate.atTime(10, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+        )
+        val taskDao = FakeTaskDao()
+        val viewModel = createViewModel(taskDao = taskDao, clock = clock)
+        val collector = backgroundScope.launch { viewModel.tasks.collect {} }
+
+        try {
+            viewModel.addTask("Untimed task", scheduledDateEpochDay = todayEpoch, scheduleBucket = ScheduleBucket.TODAY)
+            runCurrent()
+
+            val original = viewModel.tasks.value.single()
+            assertNull(original.scheduledTimeMinutes)
+
+            viewModel.scheduleTaskTimeSlot(original, tomorrowEpoch, startTimeMinutes = 15 * 60 + 30, durationMinutes = 45)
+            runCurrent()
+
+            val updated = viewModel.tasks.value.single()
+            assertEquals(ScheduleBucket.SCHEDULED, updated.scheduleBucket)
+            assertEquals(tomorrowEpoch, updated.scheduledDateEpochDay)
+            assertEquals(15 * 60 + 30, updated.scheduledTimeMinutes)
+            assertEquals(16 * 60 + 15, updated.endTimeMinutes)
+            assertEquals(tomorrowEpoch, updated.endDateEpochDay)
+        } finally {
+            collector.cancel()
+            viewModel.viewModelScope.cancel()
+        }
+    }
+
     private fun createViewModel(
         taskDao: FakeTaskDao = FakeTaskDao(),
         reminderDao: FakeReminderDao = FakeReminderDao(),

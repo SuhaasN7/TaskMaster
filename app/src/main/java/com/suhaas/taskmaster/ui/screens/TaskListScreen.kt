@@ -107,6 +107,9 @@ fun TaskListScreen(
     titleEmoji: String? = null,
     titleIconTint: Color = MaterialTheme.colorScheme.primary,
     defaultBucket: ScheduleBucket = ScheduleBucket.INBOX,
+    defaultScheduledEpochDay: Long? = null,
+    defaultScheduledTimeMinutes: Int? = null,
+    defaultEndTimeMinutes: Int? = null,
     defaultAreaId: Long? = null,
     defaultProjectId: Long? = null,
     areas: List<Area> = emptyList(),
@@ -125,8 +128,10 @@ fun TaskListScreen(
     showListWhenEmpty: Boolean = false,
     externalQuickAddNonce: Long? = null,
     onConsumeExternalQuickAdd: () -> Unit = {},
+    topBarExtraAction: @Composable () -> Unit = {},
     extraOverflowMenuItems: @Composable ColumnScope.(dismiss: () -> Unit) -> Unit = {},
     headerContent: @Composable () -> Unit = {},
+    bodyContentOverride: (@Composable (defaultBody: @Composable () -> Unit) -> Unit)? = null,
     sectionsProvider: ((filteredTasks: List<Task>) -> List<TaskListSection>)? = null,
     customListContent: (LazyListScope.(filteredTasks: List<Task>) -> Unit)? = null
 ) {
@@ -325,6 +330,7 @@ fun TaskListScreen(
                                 }
                             },
                             actions = {
+                                topBarExtraAction()
                                 Box {
                                     AnimatedIconButton(onClick = { showOverflowMenu = true }) {
                                         Box {
@@ -445,9 +451,11 @@ fun TaskListScreen(
                 }
             }
 
-            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                headerContent()
-            }
+            val defaultBody: @Composable () -> Unit = {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        headerContent()
+                    }
 
             val showEmptyState = displayedTasks.isEmpty() && !showListWhenEmpty
             AnimatedContent(
@@ -657,6 +665,14 @@ fun TaskListScreen(
                     }
                 }
             }
+                }
+            }
+
+            if (bodyContentOverride != null) {
+                bodyContentOverride(defaultBody)
+            } else {
+                defaultBody()
+            }
         }
         }
 
@@ -745,6 +761,9 @@ fun TaskListScreen(
                 onStageChange = { composerStage = it },
                 initialPriority = selectedPriorityFilter ?: Priority.NONE,
                 defaultBucket = defaultBucket,
+                defaultScheduledEpochDay = defaultScheduledEpochDay,
+                defaultScheduledTimeMinutes = defaultScheduledTimeMinutes,
+                defaultEndTimeMinutes = defaultEndTimeMinutes,
                 defaultAreaId = defaultAreaId,
                 defaultProjectId = defaultProjectId,
                 areas = areas,

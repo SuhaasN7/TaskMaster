@@ -69,6 +69,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -163,6 +164,9 @@ fun AddTaskComposerOverlay(
     onStageChange: (ComposerStage) -> Unit,
     initialPriority: Priority,
     defaultBucket: ScheduleBucket,
+    defaultScheduledEpochDay: Long? = null,
+    defaultScheduledTimeMinutes: Int? = null,
+    defaultEndTimeMinutes: Int? = null,
     defaultAreaId: Long?,
     defaultProjectId: Long?,
     areas: List<Area>,
@@ -200,6 +204,7 @@ fun AddTaskComposerOverlay(
     var draftReminders by remember { mutableStateOf<List<DraftReminder>>(emptyList()) }
     var draftAttachments by remember { mutableStateOf<List<DraftAttachment>>(emptyList()) }
     var nlpEnabled by remember(appPrefs.nlpEnabledByDefault) { mutableStateOf(appPrefs.nlpEnabledByDefault) }
+    var rapidAddedCount by remember { mutableIntStateOf(0) }
 
     var expandedRow by remember { mutableStateOf<DetailAccordionRow?>(null) }
     var showScheduleDatePicker by remember { mutableStateOf(false) }
@@ -297,18 +302,24 @@ fun AddTaskComposerOverlay(
         nlpEnabled = false
     }
 
-    fun resetDraft() {
+    fun resetDraft(preserveDayOnly: Boolean = false) {
+        val todayEpoch = LocalDate.now().toEpochDay()
         titleText = ""
         notesText = ""
-        selectedBucket = defaultBucket
-        scheduledEpochDay = when (defaultBucket) {
-            ScheduleBucket.TODAY, ScheduleBucket.EVENING -> LocalDate.now().toEpochDay()
-            ScheduleBucket.SCHEDULED -> LocalDate.now().plusDays(1).toEpochDay()
+        val resolvedDefaultDay = defaultScheduledEpochDay ?: when (defaultBucket) {
+            ScheduleBucket.TODAY, ScheduleBucket.EVENING -> todayEpoch
+            ScheduleBucket.SCHEDULED -> todayEpoch + 1L
             else -> null
         }
-        scheduledTimeMinutes = null
-        endEpochDay = null
-        endTimeMinutes = null
+        selectedBucket = when {
+            defaultScheduledEpochDay != null && defaultScheduledEpochDay > todayEpoch -> ScheduleBucket.SCHEDULED
+            defaultScheduledEpochDay != null && defaultScheduledEpochDay <= todayEpoch -> ScheduleBucket.TODAY
+            else -> defaultBucket
+        }
+        scheduledEpochDay = resolvedDefaultDay
+        scheduledTimeMinutes = if (preserveDayOnly) null else defaultScheduledTimeMinutes
+        endEpochDay = if (!preserveDayOnly && defaultEndTimeMinutes != null) resolvedDefaultDay else null
+        endTimeMinutes = if (preserveDayOnly) null else defaultEndTimeMinutes
         deadlineEpochDay = null
         deadlineTimeMinutes = null
         selectedPriority = initialPriority
@@ -322,6 +333,9 @@ fun AddTaskComposerOverlay(
         draftAttachments = emptyList()
         nlpEnabled = appPrefs.nlpEnabledByDefault
         expandedRow = null
+        if (!preserveDayOnly) {
+            rapidAddedCount = 0
+        }
     }
 
     fun closeToFab() {
@@ -330,7 +344,7 @@ fun AddTaskComposerOverlay(
         onStageChange(ComposerStage.FAB)
     }
 
-    fun commitSave() {
+    fun commitSave(keepOpenForNext: Boolean = false) {
         if (titleText.isBlank()) return
         val parsed = parsedInput?.takeIf { nlpEnabled && it.hasMatches }
         val finalTitle = parsed?.cleanTitle ?: titleText.trim()
@@ -340,6 +354,12 @@ fun AddTaskComposerOverlay(
         }
         val finalScheduledDay = parsed?.scheduledDateEpochDay ?: scheduledEpochDay
         val finalScheduledTime = parsed?.scheduledTimeMinutes ?: scheduledTimeMinutes
+        val finalEndTime = if (parsed?.scheduledTimeMinutes != null && parsed.scheduledTimeMinutes != scheduledTimeMinutes) {
+            null
+        } else {
+            endTimeMinutes
+        }
+        val finalEndDay = if (finalEndTime != null) finalScheduledDay else endEpochDay
         val finalDeadlineDay = parsed?.deadlineEpochDay ?: deadlineEpochDay
         val finalDeadlineTime = deadlineTimeMinutes
         val finalPriority = parsed?.priority ?: selectedPriority
@@ -366,8 +386,8 @@ fun AddTaskComposerOverlay(
                 scheduleBucket = finalBucket,
                 scheduledDateEpochDay = finalScheduledDay,
                 scheduledTimeMinutes = finalScheduledTime,
-                endDateEpochDay = endEpochDay,
-                endTimeMinutes = endTimeMinutes,
+                endDateEpochDay = finalEndDay,
+                endTimeMinutes = finalEndTime,
                 deadlineEpochDay = finalDeadlineDay,
                 deadlineTimeMinutes = finalDeadlineTime,
                 areaId = finalAreaId,
@@ -379,7 +399,14 @@ fun AddTaskComposerOverlay(
                 attachments = draftAttachments
             )
         )
-        closeToFab()
+        if (keepOpenForNext) {
+            rapidAddedCount += 1
+            resetDraft(preserveDayOnly = true)
+            runCatching { titleFocusRequester.requestFocus() }
+            keyboardController?.show()
+        } else {
+            closeToFab()
+        }
     }
 
     // Synchronize FAB -> MINI visual morph with the first frame of the keyboard rising so the
@@ -530,6 +557,11 @@ fun AddTaskComposerOverlay(
     }
 
     val extraSummaryText = remember(
+        scheduledEpochDay,
+        scheduledTimeMinutes,
+        endTimeMinutes,
+        defaultScheduledEpochDay,
+        rapidAddedCount,
         selectedPriority,
         selectedAreaId,
         selectedProjectId,
@@ -543,6 +575,18 @@ fun AddTaskComposerOverlay(
         projects
     ) {
         buildList {
+            if (rapidAddedCount > 0) {
+                add("$rapidAddedCount added")
+            }
+            if (defaultScheduledEpochDay != null && scheduledEpochDay != null) {
+                val timePart = when {
+                    scheduledTimeMinutes != null && endTimeMinutes != null ->
+                        " · ${formatTimeMinutes(scheduledTimeMinutes!!)}–${formatTimeMinutes(endTimeMinutes!!)}"
+                    scheduledTimeMinutes != null -> " · ${formatTimeMinutes(scheduledTimeMinutes!!)}"
+                    else -> ""
+                }
+                add("${formatEpochDay(scheduledEpochDay!!)}$timePart")
+            }
             if (selectedPriority != Priority.NONE) add("${selectedPriority.label} priority")
             projects.find { it.id == selectedProjectId }?.let { add(it.title) }
                 ?: areas.find { it.id == selectedAreaId }?.let { add(it.title) }
@@ -1874,7 +1918,7 @@ fun AddTaskComposerOverlay(
                                                 )
                                                 Spacer(Modifier.width(6.dp))
                                                 Text(
-                                                    text = "Add details",
+                                                    text = "Details",
                                                     style = MaterialTheme.typography.labelLarge,
                                                     color = MaterialTheme.colorScheme.onSurface
                                                 )
@@ -1906,20 +1950,53 @@ fun AddTaskComposerOverlay(
                                         }
                                     }
 
-                                    val saveInteraction = remember { MutableInteractionSource() }
-                                    Button(
-                                        onClick = { commitSave() },
-                                        enabled = titleText.isNotBlank(),
-                                        shape = CircleShape,
-                                        interactionSource = saveInteraction,
-                                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = MaterialTheme.colorScheme.primary,
-                                            contentColor = MaterialTheme.colorScheme.onPrimary
-                                        ),
-                                        modifier = Modifier.pressScale(saveInteraction, pressedScale = 0.94f)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Text("Save", fontWeight = FontWeight.SemiBold)
+                                        AnimatedVisibility(
+                                            visible = titleText.isNotBlank(),
+                                            enter = fadeIn(TaskMasterMotion.emphasizedTween(160)),
+                                            exit = fadeOut(TaskMasterMotion.emphasizedTween(120))
+                                        ) {
+                                            val nextInteraction = remember { MutableInteractionSource() }
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.13f),
+                                                shape = CircleShape,
+                                                modifier = Modifier
+                                                    .pressScale(nextInteraction, pressedScale = 0.94f)
+                                                    .clip(CircleShape)
+                                                    .clickable(
+                                                        interactionSource = nextInteraction,
+                                                        indication = null,
+                                                        onClick = { commitSave(keepOpenForNext = true) }
+                                                    )
+                                            ) {
+                                                Text(
+                                                    text = "+ Next",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp)
+                                                )
+                                            }
+                                        }
+
+                                        val saveInteraction = remember { MutableInteractionSource() }
+                                        Button(
+                                            onClick = { commitSave(keepOpenForNext = false) },
+                                            enabled = titleText.isNotBlank(),
+                                            shape = CircleShape,
+                                            interactionSource = saveInteraction,
+                                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = MaterialTheme.colorScheme.primary,
+                                                contentColor = MaterialTheme.colorScheme.onPrimary
+                                            ),
+                                            modifier = Modifier.pressScale(saveInteraction, pressedScale = 0.94f)
+                                        ) {
+                                            Text("Save", fontWeight = FontWeight.SemiBold)
+                                        }
                                     }
                                 }
                             }

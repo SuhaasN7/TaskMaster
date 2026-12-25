@@ -74,7 +74,8 @@ object AreaProjectStylePresets {
     )
 }
 
-fun Area.resolvedColor(): Color = colorHex?.let { Color(it) } ?: Things3AnytimeTeal
+@Composable
+fun Area.resolvedColor(): Color = MaterialTheme.colorScheme.secondary
 
 fun Project.resolvedColor(): Color = colorHex?.let { Color(it) } ?: Things3Blue
 
@@ -127,12 +128,13 @@ fun AreaProjectEditorDialog(
     initialTitle: String = "",
     initialColorHex: Long? = null,
     initialEmoji: String? = null,
+    showColorPicker: Boolean = true,
     confirmLabel: String = "Save",
     onDismiss: () -> Unit,
     onConfirm: (title: String, colorHex: Long?, emoji: String?) -> Unit
 ) {
     var title by remember { mutableStateOf(initialTitle) }
-    var selectedColorHex by remember { mutableStateOf(initialColorHex) }
+    var selectedColorHex by remember { mutableStateOf(if (showColorPicker) initialColorHex else null) }
     var selectedEmoji by remember { mutableStateOf(initialEmoji) }
 
     AlertDialog(
@@ -142,7 +144,11 @@ fun AreaProjectEditorDialog(
                 EntityGlyph(
                     emoji = selectedEmoji,
                     fallbackIcon = TaskMasterIcons.Folder,
-                    tint = selectedColorHex?.let { Color(it) } ?: Things3Blue,
+                    tint = if (showColorPicker) {
+                        selectedColorHex?.let { Color(it) } ?: Things3Blue
+                    } else {
+                        MaterialTheme.colorScheme.secondary
+                    },
                     size = 18.dp,
                     badgeSize = 32.dp
                 )
@@ -163,44 +169,46 @@ fun AreaProjectEditorDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // Color swatch grid
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Color",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        AreaProjectStylePresets.colors.forEach { hex ->
-                            val picked = selectedColorHex == hex
-                            val swatchColor = Color(hex)
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(CircleShape)
-                                    .background(swatchColor)
-                                    .then(
-                                        if (picked) {
-                                            Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                        } else {
-                                            Modifier
+                // Color swatch grid (Projects only — Areas stay colorless)
+                if (showColorPicker) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Color",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            AreaProjectStylePresets.colors.forEach { hex ->
+                                val picked = selectedColorHex == hex
+                                val swatchColor = Color(hex)
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(swatchColor)
+                                        .then(
+                                            if (picked) {
+                                                Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .clickable {
+                                            selectedColorHex = if (picked) null else hex
                                         }
-                                    )
-                                    .clickable {
-                                        selectedColorHex = if (picked) null else hex
+                                ) {
+                                    if (picked) {
+                                        Icon(
+                                            imageVector = TaskMasterIcons.Check,
+                                            contentDescription = "Selected color",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                     }
-                            ) {
-                                if (picked) {
-                                    Icon(
-                                        imageVector = TaskMasterIcons.Check,
-                                        contentDescription = "Selected color",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(16.dp)
-                                    )
                                 }
                             }
                         }

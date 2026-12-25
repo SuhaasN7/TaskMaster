@@ -45,6 +45,11 @@ enum class FocusTimerStyle(val label: String) {
     FLIP_CLOCK("Flip Clock")
 }
 
+enum class TodayViewMode(val label: String) {
+    LIST("List"),
+    TIMELINE("Timeline")
+}
+
 data class AppPreferences(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val timeFormat: TimeFormatPreference = TimeFormatPreference.SYSTEM,
@@ -55,6 +60,7 @@ data class AppPreferences(
     val defaultPomodoroMinutes: Int = 25,
     val lastCustomPomodoroMinutes: Int = 30,
     val focusTimerStyle: FocusTimerStyle = FocusTimerStyle.RING,
+    val todayViewMode: TodayViewMode = TodayViewMode.LIST,
     val compactTaskRows: Boolean = false,
     val completionSoundStyle: CompletionSoundStyle = CompletionSoundStyle.BUBBLE_POP,
     val hapticsEnabled: Boolean = true,

@@ -423,15 +423,15 @@ fun AreaScreen(
             dialogTitle = "Customize Area",
             fieldLabel = "Area name",
             initialTitle = area.title,
-            initialColorHex = area.colorHex,
             initialEmoji = area.iconName,
+            showColorPicker = false,
             confirmLabel = "Save",
             onDismiss = { showEditAreaDialog = false },
-            onConfirm = { title, colorHex, emoji ->
+            onConfirm = { title, _, emoji ->
                 viewModel.updateArea(
                     area.copy(
                         title = title,
-                        colorHex = colorHex,
+                        colorHex = null,
                         iconName = emoji,
                         updatedAt = System.currentTimeMillis()
                     )

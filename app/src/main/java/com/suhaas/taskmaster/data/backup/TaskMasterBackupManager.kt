@@ -26,6 +26,7 @@ import com.suhaas.taskmaster.domain.model.TaskStatus
 import com.suhaas.taskmaster.domain.model.TimeFormatPreference
 import com.suhaas.taskmaster.domain.model.TimeSessionStatus
 import com.suhaas.taskmaster.domain.model.TimeTrackingMode
+import com.suhaas.taskmaster.domain.model.TodayViewMode
 import com.suhaas.taskmaster.notification.ReminderScheduler
 import com.suhaas.taskmaster.widget.NoOpWidgetUpdater
 import com.suhaas.taskmaster.widget.WidgetUpdater
@@ -193,6 +194,7 @@ class TaskMasterBackupManager @Inject constructor(
         put("defaultPomodoroMinutes", defaultPomodoroMinutes)
         put("lastCustomPomodoroMinutes", lastCustomPomodoroMinutes)
         put("focusTimerStyle", focusTimerStyle.name)
+        put("todayViewMode", todayViewMode.name)
         put("compactTaskRows", compactTaskRows)
         put("completionSoundStyle", completionSoundStyle.name)
         put("hapticsEnabled", hapticsEnabled)
@@ -209,6 +211,9 @@ class TaskMasterBackupManager @Inject constructor(
         lastCustomPomodoroMinutes = optInt("lastCustomPomodoroMinutes", 30).coerceIn(1, 180),
         focusTimerStyle = optString("focusTimerStyle").let {
             runCatching { FocusTimerStyle.valueOf(it) }.getOrDefault(FocusTimerStyle.RING)
+        },
+        todayViewMode = optString("todayViewMode").let {
+            runCatching { TodayViewMode.valueOf(it) }.getOrDefault(TodayViewMode.LIST)
         },
         compactTaskRows = optBoolean("compactTaskRows", false),
         completionSoundStyle = optString("completionSoundStyle").let {

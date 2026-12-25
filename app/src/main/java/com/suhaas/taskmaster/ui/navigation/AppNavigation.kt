@@ -52,6 +52,7 @@ import com.suhaas.taskmaster.domain.model.PomodoroPhase
 import com.suhaas.taskmaster.domain.model.Project
 import com.suhaas.taskmaster.domain.model.Task
 import com.suhaas.taskmaster.domain.model.TimeTrackingMode
+import com.suhaas.taskmaster.domain.model.TodayViewMode
 import com.suhaas.taskmaster.ui.components.AreaProjectEditorDialog
 import com.suhaas.taskmaster.ui.components.DragHit
 import com.suhaas.taskmaster.ui.components.EntityGlyph
@@ -138,6 +139,7 @@ fun AppNavigation(
     onMarkTutorialSeen: () -> Unit = {},
     onCustomPomodoroMinutesChange: (Int) -> Unit = {},
     onFocusTimerStyleChange: (FocusTimerStyle) -> Unit = {},
+    onTodayViewModeChange: (TodayViewMode) -> Unit = {},
     viewModel: TaskViewModel = hiltViewModel()
 ) {
     val navController = rememberNavController()
@@ -217,6 +219,7 @@ fun AppNavigation(
     var showSearchOverlay by remember { mutableStateOf(false) }
     var showSettingsOverlay by remember { mutableStateOf(false) }
     var timerTargetTaskId by remember { mutableStateOf<Long?>(null) }
+    var timerSuggestedMinutes by remember { mutableStateOf<Int?>(null) }
     var showNewAreaDialog by remember { mutableStateOf(false) }
     var showNewProjectDialog by remember { mutableStateOf(false) }
     var draggedDrawerProject by remember { mutableStateOf<Project?>(null) }
@@ -717,11 +720,18 @@ fun AppNavigation(
                     val openTask: (Task) -> Unit = { task -> selectedTaskId = task.id }
                     val openTaskFocus: (Task) -> Unit = { task ->
                         timerTargetTaskId = task.id
+                        timerSuggestedMinutes = null
+                        showTimerSheet = true
+                    }
+                    val openTaskFocusWithMinutes: (Task, Int?) -> Unit = { task, suggestedMins ->
+                        timerTargetTaskId = task.id
+                        timerSuggestedMinutes = suggestedMins
                         showTimerSheet = true
                     }
                     val openTimer: () -> Unit = {
                         if (activeSession == null) {
                             timerTargetTaskId = null
+                            timerSuggestedMinutes = null
                         }
                         showTimerSheet = true
                     }
@@ -733,8 +743,9 @@ fun AppNavigation(
                         TodayScreen(
                             onMenuClick = openMenu,
                             onOpenTask = openTask,
-                            onStartTaskFocus = openTaskFocus,
+                            onStartTaskFocus = openTaskFocusWithMinutes,
                             onOpenFocusTimer = openTimer,
+                            onTodayViewModeChange = onTodayViewModeChange,
                             externalQuickAddNonce = quickAddTodayNonce,
                             onConsumeExternalQuickAdd = { quickAddTodayNonce = null },
                             viewModel = viewModel
@@ -915,11 +926,13 @@ fun AppNavigation(
             elapsedSeconds = elapsedSeconds,
             linkedTask = timerLinkedTask,
             dailyStats = dailyStats,
+            suggestedMinutes = timerSuggestedMinutes,
             completionPrompt = pomodoroCompletionPrompt,
             onDismissCompletionPrompt = viewModel::dismissPomodoroCompletionPrompt,
             onCustomMinutesChange = onCustomPomodoroMinutesChange,
             onTimerStyleChange = onFocusTimerStyleChange,
             onStart = { mode, phase, target ->
+                timerSuggestedMinutes = null
                 viewModel.startTimer(
                     taskId = activeSession?.taskId ?: timerTargetTaskId,
                     mode = mode,
@@ -935,15 +948,18 @@ fun AppNavigation(
                 if (!wasPomodoro) {
                     showTimerSheet = false
                     timerTargetTaskId = null
+                    timerSuggestedMinutes = null
                 }
             },
             onCancel = {
                 viewModel.cancelTimer()
                 showTimerSheet = false
                 timerTargetTaskId = null
+                timerSuggestedMinutes = null
             },
             onDismiss = {
                 showTimerSheet = false
+                timerSuggestedMinutes = null
                 viewModel.dismissPomodoroCompletionPrompt()
                 if (activeSession == null) {
                     timerTargetTaskId = null
@@ -956,10 +972,11 @@ fun AppNavigation(
         AreaProjectEditorDialog(
             dialogTitle = "New Area",
             fieldLabel = "Area name",
+            showColorPicker = false,
             confirmLabel = "Create",
             onDismiss = { showNewAreaDialog = false },
-            onConfirm = { name, colorHex, emoji ->
-                viewModel.addArea(title = name, colorHex = colorHex, iconName = emoji)
+            onConfirm = { name, _, emoji ->
+                viewModel.addArea(title = name, colorHex = null, iconName = emoji)
                 showNewAreaDialog = false
             }
         )

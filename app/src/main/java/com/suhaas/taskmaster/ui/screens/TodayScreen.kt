@@ -1,26 +1,32 @@
 package com.suhaas.taskmaster.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import com.suhaas.taskmaster.audio.LocalFeedbackManager
-import com.suhaas.taskmaster.audio.SoundCue
-import com.suhaas.taskmaster.ui.icons.TaskMasterIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -29,41 +35,84 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.suhaas.taskmaster.audio.LocalFeedbackManager
+import com.suhaas.taskmaster.audio.SoundCue
 import com.suhaas.taskmaster.domain.model.ScheduleBucket
 import com.suhaas.taskmaster.domain.model.Task
+import com.suhaas.taskmaster.domain.model.TodayViewMode
+import com.suhaas.taskmaster.domain.timeline.TodayTimelineEngine
+import com.suhaas.taskmaster.ui.components.OverdueReviewBanner
+import com.suhaas.taskmaster.ui.components.OverdueReviewSheet
 import com.suhaas.taskmaster.ui.components.TaskListSection
+import com.suhaas.taskmaster.ui.components.TodayTimelineContent
+import com.suhaas.taskmaster.ui.icons.TaskMasterIcons
+import com.suhaas.taskmaster.ui.theme.LocalAppPreferences
 import com.suhaas.taskmaster.ui.theme.LocalIsEInkTheme
 import com.suhaas.taskmaster.ui.theme.TaskMasterMotion
+import com.suhaas.taskmaster.ui.theme.Things3Blue
 import com.suhaas.taskmaster.ui.theme.Things3EveningIndigo
 import com.suhaas.taskmaster.ui.theme.Things3LogbookGreen
 import com.suhaas.taskmaster.ui.theme.Things3TodayYellow
 import kotlinx.coroutines.delay
 import java.time.LocalDate
+import java.time.LocalTime
 
 @Composable
 fun TodayScreen(
     onMenuClick: () -> Unit,
     onOpenTask: (Task) -> Unit,
-    onStartTaskFocus: (Task) -> Unit,
+    onStartTaskFocus: (Task, Int?) -> Unit,
     onOpenFocusTimer: () -> Unit,
+    onTodayViewModeChange: (TodayViewMode) -> Unit = {},
     externalQuickAddNonce: Long? = null,
     onConsumeExternalQuickAdd: () -> Unit = {},
     viewModel: TaskViewModel = hiltViewModel()
 ) {
+    val allTasks by viewModel.tasks.collectAsStateWithLifecycle()
     val todayTasks by viewModel.todayTasks.collectAsStateWithLifecycle()
     val eveningTasks by viewModel.eveningTasks.collectAsStateWithLifecycle()
+    val overdueTasks by viewModel.overdueTasks.collectAsStateWithLifecycle()
+    val todayEpochDay by viewModel.currentEpochDay.collectAsStateWithLifecycle()
     val areas by viewModel.areas.collectAsStateWithLifecycle()
     val projects by viewModel.activeProjects.collectAsStateWithLifecycle()
     val feedbackManager = LocalFeedbackManager.current
+    val appPrefs = LocalAppPreferences.current
+    val viewMode = appPrefs.todayViewMode
+
+    var selectedTimelineEpochDay by remember(todayEpochDay) { mutableLongStateOf(todayEpochDay) }
+    var showOverdueReviewSheet by remember { mutableStateOf(false) }
+
+    // Internal quick-add trigger when tapping "+ Plan" on a free gap or empty timeline day
+    var localQuickAddNonce by remember { mutableStateOf<Long?>(null) }
+    var pendingGapStartMinutes by remember { mutableStateOf<Int?>(null) }
+    var pendingGapEndMinutes by remember { mutableStateOf<Int?>(null) }
+
+    // Keep live "Up Now" indicator ticking once every 30s while Timeline is visible
+    var currentMinuteOfDay by remember {
+        val now = LocalTime.now()
+        mutableIntStateOf(now.hour * 60 + now.minute)
+    }
+    LaunchedEffect(viewMode) {
+        if (viewMode == TodayViewMode.TIMELINE) {
+            while (true) {
+                val now = LocalTime.now()
+                currentMinuteOfDay = now.hour * 60 + now.minute
+                delay(30_000L)
+            }
+        }
+    }
 
     val combinedTasks = remember(todayTasks, eveningTasks) { todayTasks + eveningTasks }
     val openCount = remember(combinedTasks) { combinedTasks.count { !it.isCompleted } }
@@ -78,6 +127,18 @@ fun TodayScreen(
         }
         previousOpenCount = openCount
     }
+
+    val timelineSnapshot = remember(allTasks, selectedTimelineEpochDay, todayEpochDay, currentMinuteOfDay) {
+        TodayTimelineEngine.buildForDay(
+            allTasks = allTasks,
+            targetEpochDay = selectedTimelineEpochDay,
+            todayEpochDay = todayEpochDay,
+            currentMinuteOfDay = currentMinuteOfDay
+        )
+    }
+
+    val activeQuickAddNonce = externalQuickAddNonce ?: localQuickAddNonce
+    val defaultDayForComposer = if (viewMode == TodayViewMode.TIMELINE) selectedTimelineEpochDay else todayEpochDay
 
     TaskListScreen(
         title = "Today",
@@ -94,42 +155,152 @@ fun TodayScreen(
         onBulkAssignAreaProject = viewModel::bulkAssignAreaProject,
         onBulkSetPriority = viewModel::bulkSetPriority,
         onBulkDelete = viewModel::bulkDeleteTasks,
-        defaultBucket = ScheduleBucket.TODAY,
+        defaultBucket = if (defaultDayForComposer > todayEpochDay) ScheduleBucket.SCHEDULED else ScheduleBucket.TODAY,
+        defaultScheduledEpochDay = defaultDayForComposer,
+        defaultScheduledTimeMinutes = pendingGapStartMinutes,
+        defaultEndTimeMinutes = pendingGapEndMinutes,
         onMenuClick = onMenuClick,
         onTaskClick = onOpenTask,
         onToggleComplete = viewModel::toggleComplete,
         onDeleteTask = viewModel::deleteTask,
         onSetPriority = viewModel::setPriority,
-        onStartTaskFocus = onStartTaskFocus,
+        onStartTaskFocus = { task -> onStartTaskFocus(task, null) },
         onOpenFocusTimer = onOpenFocusTimer,
-        externalQuickAddNonce = externalQuickAddNonce,
-        onConsumeExternalQuickAdd = onConsumeExternalQuickAdd,
+        externalQuickAddNonce = activeQuickAddNonce,
+        onConsumeExternalQuickAdd = {
+            if (externalQuickAddNonce != null) {
+                onConsumeExternalQuickAdd()
+            } else {
+                localQuickAddNonce = null
+            }
+        },
+        topBarExtraAction = {
+            TodayModeSwitchPill(
+                mode = viewMode,
+                onSelect = { next ->
+                    if (next != viewMode) {
+                        feedbackManager.performLightTickHaptic()
+                        if (next == TodayViewMode.TIMELINE) {
+                            selectedTimelineEpochDay = todayEpochDay
+                        }
+                        onTodayViewModeChange(next)
+                    }
+                }
+            )
+        },
         headerContent = {
-            AnimatedVisibility(
-                visible = openCount == 0 && completedCount > 0,
-                enter = expandVertically(TaskMasterMotion.emphasizedTween(280)) +
-                    fadeIn(TaskMasterMotion.emphasizedTween(260)) +
-                    scaleIn(initialScale = 0.96f, animationSpec = TaskMasterMotion.emphasizedTween(260)),
-                exit = shrinkVertically(TaskMasterMotion.emphasizedTween(180)) +
-                    fadeOut(TaskMasterMotion.emphasizedTween(150))
-            ) {
-                TodayZeroCelebrationBanner(
-                    completedCount = completedCount,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 10.dp)
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AnimatedVisibility(
+                    visible = overdueTasks.isNotEmpty(),
+                    enter = expandVertically(TaskMasterMotion.emphasizedTween(220)) + fadeIn(),
+                    exit = shrinkVertically(TaskMasterMotion.emphasizedTween(180)) + fadeOut()
+                ) {
+                    OverdueReviewBanner(
+                        overdueCount = overdueTasks.size,
+                        onClick = { showOverdueReviewSheet = true },
+                        modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = openCount == 0 && completedCount > 0,
+                    enter = expandVertically(TaskMasterMotion.emphasizedTween(280)) +
+                        fadeIn(TaskMasterMotion.emphasizedTween(260)) +
+                        scaleIn(initialScale = 0.96f, animationSpec = TaskMasterMotion.emphasizedTween(260)),
+                    exit = shrinkVertically(TaskMasterMotion.emphasizedTween(180)) +
+                        fadeOut(TaskMasterMotion.emphasizedTween(150))
+                ) {
+                    TodayZeroCelebrationBanner(
+                        completedCount = completedCount,
+                        modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
+                    )
+                }
+            }
+        },
+        bodyContentOverride = { defaultListBody ->
+            AnimatedContent(
+                targetState = viewMode,
+                transitionSpec = {
+                    val toTimeline = targetState == TodayViewMode.TIMELINE
+                    val enter = slideInHorizontally(
+                        animationSpec = TaskMasterMotion.emphasizedTween(280)
+                    ) { fullWidth -> if (toTimeline) fullWidth / 4 else -fullWidth / 4 } +
+                        fadeIn(TaskMasterMotion.emphasizedTween(220)) +
+                        scaleIn(
+                            initialScale = 0.97f,
+                            animationSpec = TaskMasterMotion.emphasizedTween(280)
+                        )
+                    val exit = slideOutHorizontally(
+                        animationSpec = TaskMasterMotion.emphasizedTween(220)
+                    ) { fullWidth -> if (toTimeline) -fullWidth / 4 else fullWidth / 4 } +
+                        fadeOut(TaskMasterMotion.emphasizedTween(170)) +
+                        scaleOut(
+                            targetScale = 0.97f,
+                            animationSpec = TaskMasterMotion.emphasizedTween(220)
+                        )
+                    (enter togetherWith exit).using(SizeTransform(clip = false))
+                },
+                modifier = Modifier.fillMaxSize(),
+                label = "todayListOrTimeline"
+            ) { mode ->
+                when (mode) {
+                    TodayViewMode.LIST -> defaultListBody()
+                    TodayViewMode.TIMELINE -> {
+                        TodayTimelineContent(
+                            snapshot = timelineSnapshot,
+                            todayEpochDay = todayEpochDay,
+                            overdueCount = overdueTasks.size,
+                            onOpenOverdueReview = { showOverdueReviewSheet = true },
+                            onSelectEpochDay = { day ->
+                                feedbackManager.performLightTickHaptic()
+                                selectedTimelineEpochDay = day
+                            },
+                            onTaskClick = onOpenTask,
+                            onToggleComplete = viewModel::toggleComplete,
+                            onSetPriority = viewModel::setPriority,
+                            onOpenFocusTimerForBlock = { task, suggestedMins ->
+                                onStartTaskFocus(task, suggestedMins)
+                            },
+                            onPlanInGap = { startMins, endMins ->
+                                pendingGapStartMinutes = startMins
+                                pendingGapEndMinutes = endMins
+                                localQuickAddNonce = System.nanoTime()
+                            },
+                            onQuickAddForDay = {
+                                pendingGapStartMinutes = null
+                                pendingGapEndMinutes = null
+                                localQuickAddNonce = System.nanoTime()
+                            },
+                            onScheduleUntimedTask = { task, pickedStartMinutes ->
+                                viewModel.scheduleTaskTimeSlot(
+                                    task = task,
+                                    epochDay = selectedTimelineEpochDay,
+                                    startTimeMinutes = pickedStartMinutes,
+                                    durationMinutes = 30
+                                )
+                            }
+                        )
+                    }
+                }
             }
         },
         onAddTask = { draft ->
-            val bucket = draft.scheduleBucket ?: ScheduleBucket.TODAY
-            val resolvedEpochDay = draft.scheduledDateEpochDay ?: if (bucket == ScheduleBucket.TODAY || bucket == ScheduleBucket.EVENING) {
-                LocalDate.now().toEpochDay()
+            pendingGapStartMinutes = null
+            pendingGapEndMinutes = null
+            val resolvedEpochDay = draft.scheduledDateEpochDay ?: defaultDayForComposer
+            val bucket = draft.scheduleBucket ?: if (resolvedEpochDay > todayEpochDay) {
+                ScheduleBucket.SCHEDULED
             } else {
-                null
+                ScheduleBucket.TODAY
             }
             viewModel.addTaskDraft(
                 draft.copy(
                     scheduleBucket = bucket,
-                    scheduledDateEpochDay = resolvedEpochDay
+                    scheduledDateEpochDay = if (bucket == ScheduleBucket.SOMEDAY || bucket == ScheduleBucket.INBOX) {
+                        draft.scheduledDateEpochDay
+                    } else {
+                        resolvedEpochDay
+                    }
                 )
             )
         },
@@ -178,6 +349,53 @@ fun TodayScreen(
             }
         }
     )
+
+    if (showOverdueReviewSheet && overdueTasks.isNotEmpty()) {
+        OverdueReviewSheet(
+            overdueTasks = overdueTasks,
+            onMoveToToday = { task -> viewModel.moveTaskToDate(task, todayEpochDay) },
+            onMoveToTomorrow = { task -> viewModel.moveTaskToDate(task, todayEpochDay + 1L) },
+            onMoveToSomeday = { task -> viewModel.moveTaskToSomeday(task) },
+            onMarkDone = { task -> viewModel.toggleComplete(task) },
+            onDismiss = { showOverdueReviewSheet = false }
+        )
+    }
+}
+
+@Composable
+private fun TodayModeSwitchPill(
+    mode: TodayViewMode,
+    onSelect: (TodayViewMode) -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+        shape = CircleShape,
+        modifier = Modifier.padding(end = 2.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(2.dp)
+        ) {
+            TodayViewMode.entries.forEach { option ->
+                val selected = option == mode
+                Surface(
+                    color = if (selected) Things3Blue else Color.Transparent,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable { onSelect(option) }
+                ) {
+                    Text(
+                        text = option.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) Color.White else MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable

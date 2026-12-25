@@ -123,6 +123,17 @@ class TaskViewModel @Inject constructor(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val overdueTasks: StateFlow<List<Task>> = combine(tasks, currentEpochDay) { list, today ->
+        list.filter { task ->
+            task.status == TaskStatus.OPEN &&
+                task.scheduledDateEpochDay != null &&
+                task.scheduledDateEpochDay < today
+        }.sortedWith(
+            compareBy<Task> { it.scheduledDateEpochDay }
+                .thenByDescending { it.priority.level }
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val somedayTasks: StateFlow<List<Task>> = tasks
         .map { list ->
             list.filter {
@@ -744,6 +755,56 @@ class TaskViewModel @Inject constructor(
 
     fun dismissPomodoroCompletionPrompt() {
         _pomodoroCompletionPrompt.value = null
+    }
+
+    fun moveTaskToDate(
+        task: Task,
+        epochDay: Long,
+        startTimeMinutes: Int? = task.scheduledTimeMinutes,
+        endTimeMinutes: Int? = task.endTimeMinutes
+    ) {
+        val todayEpoch = clockProvider.today().toEpochDay()
+        val bucket = when {
+            epochDay <= todayEpoch -> ScheduleBucket.TODAY
+            else -> ScheduleBucket.SCHEDULED
+        }
+        updateTask(
+            task.copy(
+                scheduleBucket = bucket,
+                scheduledDateEpochDay = epochDay,
+                scheduledTimeMinutes = startTimeMinutes,
+                endDateEpochDay = if (endTimeMinutes != null) epochDay else null,
+                endTimeMinutes = endTimeMinutes
+            )
+        )
+    }
+
+    fun moveTaskToSomeday(task: Task) {
+        updateTask(
+            task.copy(
+                scheduleBucket = ScheduleBucket.SOMEDAY,
+                scheduledDateEpochDay = null,
+                scheduledTimeMinutes = null,
+                endDateEpochDay = null,
+                endTimeMinutes = null
+            )
+        )
+    }
+
+    fun scheduleTaskTimeSlot(
+        task: Task,
+        epochDay: Long,
+        startTimeMinutes: Int,
+        durationMinutes: Int = 30
+    ) {
+        val safeStart = startTimeMinutes.coerceIn(0, 23 * 60 + 59)
+        val safeEnd = (safeStart + durationMinutes.coerceAtLeast(5)).coerceAtMost(24 * 60)
+        moveTaskToDate(
+            task = task,
+            epochDay = epochDay,
+            startTimeMinutes = safeStart,
+            endTimeMinutes = safeEnd
+        )
     }
 
     fun addStarterPracticeTasks() {

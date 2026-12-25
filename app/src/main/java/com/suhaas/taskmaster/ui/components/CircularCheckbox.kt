@@ -45,7 +45,8 @@ fun CircularCheckbox(
     checked: Boolean,
     onCheckedChange: () -> Unit,
     modifier: Modifier = Modifier,
-    uncheckedBorderColor: Color = MaterialTheme.colorScheme.secondary
+    uncheckedBorderColor: Color = MaterialTheme.colorScheme.secondary,
+    checkedFillColor: Color? = null
 ) {
     val isEInk = LocalIsEInkTheme.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -86,8 +87,8 @@ fun CircularCheckbox(
         ),
         label = "checkboxCheckProgress"
     )
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val checkTint = MaterialTheme.colorScheme.onPrimary
+    val primaryColor = checkedFillColor ?: MaterialTheme.colorScheme.primary
+    val checkTint = if (checkedFillColor != null) Color.White else MaterialTheme.colorScheme.onPrimary
     val secondaryColor = MaterialTheme.colorScheme.secondary
 
     val borderColor by animateColorAsState(

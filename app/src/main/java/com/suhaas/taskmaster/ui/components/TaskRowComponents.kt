@@ -274,7 +274,8 @@ private fun TaskRowContent(
     val flagPopScale = rememberChangePopScale(triggerKey = task.priority, peakScale = 1.28f)
 
     val hasMetadata = remember(task, showBelongsToBadge) {
-        task.notes.isNotBlank() ||
+        task.priority != Priority.NONE ||
+            task.notes.isNotBlank() ||
             task.scheduledDateEpochDay != null ||
             task.scheduledTimeMinutes != null ||
             task.endDateEpochDay != null ||
@@ -306,10 +307,12 @@ private fun TaskRowContent(
                     uncheckedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
                 )
             } else {
+                val projectColor = task.project?.resolvedColor()
                 CircularCheckbox(
                     checked = task.isCompleted,
                     onCheckedChange = onToggleComplete,
-                    uncheckedBorderColor = priorityTint
+                    uncheckedBorderColor = projectColor ?: MaterialTheme.colorScheme.secondary,
+                    checkedFillColor = projectColor
                 )
             }
         }
@@ -340,6 +343,27 @@ private fun TaskRowContent(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.padding(top = 4.dp)
                 ) {
+                    if (task.priority != Priority.NONE) {
+                        Box {
+                            PriorityPill(
+                                priority = task.priority,
+                                onClick = if (!selectionMode) {
+                                    { showPriorityMenu = true }
+                                } else {
+                                    null
+                                }
+                            )
+                            PriorityMenu(
+                                expanded = showPriorityMenu,
+                                selectedPriority = task.priority,
+                                onSelectPriority = { priority ->
+                                    onSelectPriority(priority)
+                                    showPriorityMenu = false
+                                },
+                                onDismiss = { showPriorityMenu = false }
+                            )
+                        }
+                    }
                     if (showBelongsToBadge) {
                         val originProj = task.project
                         val originArea = task.area
@@ -438,57 +462,56 @@ private fun TaskRowContent(
                 }
             }
         }
-        if (!selectionMode) {
-            Box {
-                AnimatedIconButton(
-                    onClick = { showPriorityMenu = true },
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    AnimatedContent(
-                        targetState = task.priority,
-                        transitionSpec = {
-                            (scaleIn(TaskMasterMotion.BouncySpringFloat) + fadeIn(TaskMasterMotion.emphasizedTween(150)))
-                                .togetherWith(scaleOut() + fadeOut(TaskMasterMotion.emphasizedTween(100)))
-                        },
-                        label = "rowPriorityIcon"
-                    ) { targetPriority ->
-                        Icon(
-                            imageVector = targetPriority.flagIcon(),
-                            contentDescription = "Set priority: ${targetPriority.label}",
-                            tint = priorityTint,
-                            modifier = Modifier
-                                .size(20.dp)
-                                .graphicsLayer {
-                                    scaleX = flagPopScale
-                                    scaleY = flagPopScale
-                                }
-                        )
-                    }
-                }
-                PriorityMenu(
-                    expanded = showPriorityMenu,
-                    selectedPriority = task.priority,
-                    onSelectPriority = { priority ->
-                        onSelectPriority(priority)
-                        showPriorityMenu = false
-                    },
-                    onDismiss = { showPriorityMenu = false }
+        if (!selectionMode && !isFinished) {
+            AnimatedIconButton(
+                onClick = onStartFocus,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = TaskMasterIcons.Schedule,
+                    contentDescription = "Open focus timer",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
                 )
             }
-            if (!isFinished) {
-                AnimatedIconButton(
-                    onClick = onStartFocus,
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(
-                        imageVector = TaskMasterIcons.Schedule,
-                        contentDescription = "Open focus timer",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
         }
+    }
+}
+
+@Composable
+fun PriorityPill(
+    priority: Priority,
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    if (priority == Priority.NONE) return
+    val isEInk = LocalIsEInkTheme.current
+    val accent = priority.displayColor()
+    val shortLabel = when (priority) {
+        Priority.HIGH -> "High"
+        Priority.MEDIUM -> "Med"
+        Priority.LOW -> "Low"
+        Priority.NONE -> return
+    }
+
+    Surface(
+        color = if (isEInk) MaterialTheme.colorScheme.surface else accent.copy(alpha = 0.13f),
+        shape = RoundedCornerShape(6.dp),
+        border = if (isEInk) BorderStroke(1.dp, accent) else null,
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .then(
+                if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+            )
+    ) {
+        Text(
+            text = shortLabel,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = accent,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+        )
     }
 }
 

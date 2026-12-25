@@ -9,6 +9,7 @@ import com.suhaas.taskmaster.domain.model.DefaultStartScreen
 import com.suhaas.taskmaster.domain.model.FocusTimerStyle
 import com.suhaas.taskmaster.domain.model.StartOfWeekPreference
 import com.suhaas.taskmaster.domain.model.TimeFormatPreference
+import com.suhaas.taskmaster.domain.model.TodayViewMode
 import com.suhaas.taskmaster.ui.screens.use24HourClockGlobal
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,6 +53,9 @@ class AppPreferencesRepository @Inject constructor(
             focusTimerStyle = prefs.getString(KEY_FOCUS_TIMER_STYLE, null)
                 ?.let { runCatching { FocusTimerStyle.valueOf(it) }.getOrNull() }
                 ?: FocusTimerStyle.RING,
+            todayViewMode = prefs.getString(KEY_TODAY_VIEW_MODE, null)
+                ?.let { runCatching { TodayViewMode.valueOf(it) }.getOrNull() }
+                ?: TodayViewMode.LIST,
             compactTaskRows = prefs.getBoolean(KEY_COMPACT_ROWS, false),
             completionSoundStyle = prefs.getString(KEY_COMPLETION_SOUND, null)
                 ?.let { runCatching { CompletionSoundStyle.valueOf(it) }.getOrNull() }
@@ -77,6 +81,7 @@ class AppPreferencesRepository @Inject constructor(
             .putInt(KEY_POMODORO_MINUTES, next.defaultPomodoroMinutes)
             .putInt(KEY_CUSTOM_POMODORO_MINUTES, next.lastCustomPomodoroMinutes)
             .putString(KEY_FOCUS_TIMER_STYLE, next.focusTimerStyle.name)
+            .putString(KEY_TODAY_VIEW_MODE, next.todayViewMode.name)
             .putBoolean(KEY_COMPACT_ROWS, next.compactTaskRows)
             .putString(KEY_COMPLETION_SOUND, next.completionSoundStyle.name)
             .putBoolean(KEY_HAPTICS_ENABLED, next.hapticsEnabled)
@@ -97,6 +102,10 @@ class AppPreferencesRepository @Inject constructor(
 
     fun setFocusTimerStyle(style: FocusTimerStyle) {
         update { it.copy(focusTimerStyle = style) }
+    }
+
+    fun setTodayViewMode(mode: TodayViewMode) {
+        update { it.copy(todayViewMode = mode) }
     }
 
     fun resolveUse24Hour(format: TimeFormatPreference = _preferences.value.timeFormat): Boolean =
@@ -121,6 +130,7 @@ class AppPreferencesRepository @Inject constructor(
         private const val KEY_POMODORO_MINUTES = "default_pomodoro_minutes"
         private const val KEY_CUSTOM_POMODORO_MINUTES = "last_custom_pomodoro_minutes"
         private const val KEY_FOCUS_TIMER_STYLE = "focus_timer_style"
+        private const val KEY_TODAY_VIEW_MODE = "today_view_mode"
         private const val KEY_COMPACT_ROWS = "compact_task_rows"
         private const val KEY_COMPLETION_SOUND = "completion_sound_style"
         private const val KEY_HAPTICS_ENABLED = "haptics_enabled"

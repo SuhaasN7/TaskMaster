@@ -104,6 +104,9 @@ class MainActivity : ComponentActivity() {
                             },
                             onFocusTimerStyleChange = { style ->
                                 preferencesRepository.setFocusTimerStyle(style)
+                            },
+                            onTodayViewModeChange = { mode ->
+                                preferencesRepository.setTodayViewMode(mode)
                             }
                         )
                     }
