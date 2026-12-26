@@ -10,6 +10,7 @@ import com.suhaas.taskmaster.domain.timeline.TimelineEntry
 import com.suhaas.taskmaster.domain.timeline.TodayTimelineEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -188,9 +189,48 @@ class Phase3ATimelineTest {
     }
 
     @Test
+    fun startOnlyTask_hasNoFakeDurationOrEndTimeOnTimeline() {
+        val list = listOf(
+            task(1, "Prepare oats", startMins = 20 * 60, endMins = null),
+            task(2, "Evening journal", startMins = 21 * 60, endMins = 21 * 60 + 20)
+        )
+
+        val snap = TodayTimelineEngine.buildForDay(
+            allTasks = list,
+            targetEpochDay = today,
+            todayEpochDay = today,
+            currentMinuteOfDay = 20 * 60 + 5,
+            zoneId = zone
+        )
+
+        // Prepare oats (20:00 point-in-time), Gap (20:00-21:00 = 60m), Evening journal (21:00-21:20)
+        assertEquals(3, snap.entries.size)
+        val oats = (snap.entries[0] as TimelineEntry.Block).block
+        assertEquals(20 * 60, oats.startMinutes)
+        assertNull(oats.endMinutes)
+        assertNull(oats.durationMinutes)
+        assertNull(oats.remainingMinutes)
+        assertFalse(oats.hasExplicitDuration)
+        assertFalse(oats.isNow)
+        assertTrue(oats.isPast)
+
+        val gap = (snap.entries[1] as TimelineEntry.Gap).gap
+        assertEquals(20 * 60, gap.startMinutes)
+        assertEquals(21 * 60, gap.endMinutes)
+        assertEquals(60, gap.durationMinutes)
+
+        // Planned total only counts tasks with explicit end time (20m, not 20 + fake 30)
+        assertEquals(20, snap.totalPlannedMinutes)
+    }
+
+    @Test
     fun midnightBoundaryDurationClampsAndFormatsProperly() {
-        val lateTask = task(1, "Late deploy", startMins = 23 * 60 + 45, endMins = null)
-        assertEquals(24 * 60, TodayTimelineEngine.resolveEndMinutes(lateTask))
+        val startOnlyLateTask = task(1, "Late deploy", startMins = 23 * 60 + 45, endMins = null)
+        assertNull(TodayTimelineEngine.resolveEndMinutes(startOnlyLateTask))
+
+        val crossMidnightTask = task(2, "Overnight build", startMins = 23 * 60 + 45, endMins = 15)
+            .copy(endDateEpochDay = tomorrow)
+        assertEquals(24 * 60, TodayTimelineEngine.resolveEndMinutes(crossMidnightTask))
 
         assertEquals("0m", TodayTimelineEngine.formatDurationShort(0))
         assertEquals("30m", TodayTimelineEngine.formatDurationShort(30))

@@ -33,10 +33,10 @@ fun formatEpochDay(epochDay: Long): String {
     }
 }
 
-fun formatUpcomingHeader(epochDay: Long): String {
+fun formatUpcomingHeader(epochDay: Long, today: LocalDate = LocalDate.now()): String {
     val date = LocalDate.ofEpochDay(epochDay)
-    val today = LocalDate.now()
     return when (date) {
+        today -> "Today"
         today.plusDays(1) -> "Tomorrow"
         else -> date.format(weekdayDateFormatter)
     }

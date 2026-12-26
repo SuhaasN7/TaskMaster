@@ -646,6 +646,7 @@ fun TaskListScreen(
                                             isDragging = isDragging,
                                             selectionMode = isSelectionMode,
                                             isSelected = task.id in selectedTaskIds,
+                                            confirmBeforeDelete = appPrefs.confirmBeforeDelete,
                                             onToggleSelect = {
                                                 feedbackManager.performLightTickHaptic()
                                                 selectedTaskIds = if (task.id in selectedTaskIds) {

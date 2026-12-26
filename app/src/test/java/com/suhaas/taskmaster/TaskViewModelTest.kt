@@ -20,6 +20,8 @@ import com.suhaas.taskmaster.domain.model.TimeTrackingMode
 import com.suhaas.taskmaster.domain.time.ClockProvider
 import com.suhaas.taskmaster.notification.FocusTimerController
 import com.suhaas.taskmaster.notification.ReminderScheduler
+import com.suhaas.taskmaster.ui.components.computeRescheduledEndMinutes
+import com.suhaas.taskmaster.ui.components.nextHalfHourSlotMinutes
 import com.suhaas.taskmaster.ui.components.normalizeAttachmentUrl
 import com.suhaas.taskmaster.ui.screens.TaskViewModel
 import kotlinx.coroutines.Dispatchers
@@ -103,9 +105,14 @@ class TaskViewModelTest {
             viewModel.refreshCurrentDate()
             runCurrent()
 
+            // Today now shows only Dec 18 tasks; Dec 17 unfinished errand moves into Overdue Review
             assertEquals(
-                setOf("Today errand", "Tomorrow standup"),
-                viewModel.todayTasks.value.map { it.title }.toSet()
+                listOf("Tomorrow standup"),
+                viewModel.todayTasks.value.map { it.title }
+            )
+            assertEquals(
+                listOf("Today errand"),
+                viewModel.overdueTasks.value.map { it.title }
             )
             assertTrue(viewModel.upcomingTasks.value.isEmpty())
         } finally {
@@ -466,6 +473,122 @@ class TaskViewModelTest {
         }
     }
 
+    @Test
+    fun upcomingTasks_includesLaterTodayTimedAndReminderTasksAndDropsOncePassed() = runTest(testDispatcher) {
+        val today = LocalDate.of(2026, 12, 26)
+        val todayEpoch = today.toEpochDay()
+        val tomorrowEpoch = todayEpoch + 1L
+        val clock = FakeClockProvider(
+            currentMillis = LocalDateTime.of(2026, 12, 26, 10, 24, 0)
+                .toInstant(ZoneOffset.UTC)
+                .toEpochMilli(),
+            zone = ZoneOffset.UTC
+        )
+        val reminderDao = FakeReminderDao()
+        val taskDao = FakeTaskDao(
+            initial = listOf(
+                TaskEntity(
+                    id = 1L,
+                    title = "Evening task 8pm",
+                    scheduleBucket = ScheduleBucket.TODAY,
+                    scheduledDateEpochDay = todayEpoch,
+                    scheduledTimeMinutes = 20 * 60
+                ),
+                TaskEntity(
+                    id = 2L,
+                    title = "Morning task 7am",
+                    scheduleBucket = ScheduleBucket.TODAY,
+                    scheduledDateEpochDay = todayEpoch,
+                    scheduledTimeMinutes = 7 * 60
+                ),
+                TaskEntity(
+                    id = 3L,
+                    title = "Untimed today task",
+                    scheduleBucket = ScheduleBucket.TODAY,
+                    scheduledDateEpochDay = todayEpoch
+                ),
+                TaskEntity(
+                    id = 4L,
+                    title = "Reminder only at 3pm",
+                    scheduleBucket = ScheduleBucket.INBOX
+                ),
+                TaskEntity(
+                    id = 5L,
+                    title = "Tomorrow task",
+                    scheduleBucket = ScheduleBucket.SCHEDULED,
+                    scheduledDateEpochDay = tomorrowEpoch,
+                    scheduledTimeMinutes = 9 * 60
+                )
+            ),
+            reminderDao = reminderDao
+        )
+        reminderDao.insertReminder(
+            ReminderEntity(
+                id = 10L,
+                taskId = 4L,
+                triggerAtMillis = LocalDateTime.of(2026, 12, 26, 15, 0, 0)
+                    .toInstant(ZoneOffset.UTC)
+                    .toEpochMilli()
+            )
+        )
+
+        val viewModel = createViewModel(taskDao = taskDao, reminderDao = reminderDao, clock = clock)
+        val collectors = collectBuckets(viewModel)
+        try {
+            runCurrent()
+            // At 10:24 AM: 3pm reminder, 8pm today task, and tomorrow task are upcoming (sorted chronologically)
+            assertEquals(
+                listOf("Reminder only at 3pm", "Evening task 8pm", "Tomorrow task"),
+                viewModel.upcomingTasks.value.map { it.title }
+            )
+            val eveningTask = viewModel.upcomingTasks.value.first { it.title == "Evening task 8pm" }
+            val reminderTask = viewModel.upcomingTasks.value.first { it.title == "Reminder only at 3pm" }
+            assertEquals(todayEpoch, viewModel.upcomingEpochDayFor(eveningTask))
+            assertEquals(todayEpoch, viewModel.upcomingEpochDayFor(reminderTask))
+
+            // Advance clock to 8:01 PM -> both today's 3pm reminder and 8pm task have passed
+            clock.currentMillis = LocalDateTime.of(2026, 12, 26, 20, 1, 0)
+                .toInstant(ZoneOffset.UTC)
+                .toEpochMilli()
+            viewModel.refreshCurrentTime()
+            runCurrent()
+
+            assertEquals(
+                listOf("Tomorrow task"),
+                viewModel.upcomingTasks.value.map { it.title }
+            )
+        } finally {
+            collectors.forEach { it.cancel() }
+            viewModel.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun overdueReviewRescheduleHelpers_shiftDurationOrStayStartOnlyCleanly() {
+        // At 12:00, next half-hour slot is 12:30; at 11:49 it is 12:00; at 23:45 there is no slot left today
+        assertEquals(12 * 60 + 30, nextHalfHourSlotMinutes(12 * 60))
+        assertEquals(12 * 60, nextHalfHourSlotMinutes(11 * 60 + 49))
+        assertNull(nextHalfHourSlotMinutes(23 * 60 + 45))
+
+        // Task 11:45 - 13:00 (75m) moved to 12:30 -> preserves 75m duration (12:30 - 13:45)
+        val ranged = com.suhaas.taskmaster.domain.model.Task(
+            id = 1L,
+            title = "Deep focus",
+            scheduledTimeMinutes = 11 * 60 + 45,
+            endTimeMinutes = 13 * 60
+        )
+        assertEquals(13 * 60 + 45, computeRescheduledEndMinutes(ranged, 12 * 60 + 30))
+
+        // Start-only task 08:00 moved to 12:30 -> stays start-only (end = null)
+        val startOnly = com.suhaas.taskmaster.domain.model.Task(
+            id = 2L,
+            title = "Morning walk",
+            scheduledTimeMinutes = 8 * 60,
+            endTimeMinutes = null
+        )
+        assertNull(computeRescheduledEndMinutes(startOnly, 12 * 60 + 30))
+    }
+
     private fun createViewModel(
         taskDao: FakeTaskDao = FakeTaskDao(),
         reminderDao: FakeReminderDao = FakeReminderDao(),
@@ -490,7 +613,8 @@ class TaskViewModelTest {
     private fun TestScope.collectBuckets(viewModel: TaskViewModel) = listOf(
         backgroundScope.launch { viewModel.tasks.collect {} },
         backgroundScope.launch { viewModel.todayTasks.collect {} },
-        backgroundScope.launch { viewModel.upcomingTasks.collect {} }
+        backgroundScope.launch { viewModel.upcomingTasks.collect {} },
+        backgroundScope.launch { viewModel.overdueTasks.collect {} }
     )
 }
 

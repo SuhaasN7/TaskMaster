@@ -55,7 +55,7 @@ class Phase2FeaturesTest {
     }
 
     @Test
-    fun todayWidgetSnapshot_includesTodayOverdueAndEveningAndExcludesDeletedOrUpcoming() {
+    fun todayWidgetSnapshot_includesTodayAndEveningAndExcludesOverdueDeletedOrUpcoming() {
         val zone = ZoneOffset.UTC
         val today = LocalDate.of(2026, 12, 18)
         val todayDay = today.toEpochDay()
@@ -111,19 +111,16 @@ class Phase2FeaturesTest {
             use24Hour = true
         )
 
-        assertEquals(3, snapshot.totalOpenCount)
+        // Overdue bill stays out of Today widget until explicitly rescheduled to Today
+        assertEquals(2, snapshot.totalOpenCount)
         assertEquals(1, snapshot.completedTodayCount)
-        assertEquals(listOf("Standup meeting", "Overdue bill", "Read book"), snapshot.openTasks.map { it.title })
+        assertEquals(listOf("Standup meeting", "Read book"), snapshot.openTasks.map { it.title })
 
         val standup = snapshot.openTasks[0]
         assertEquals("09:30 · Work", standup.subtitle)
         assertFalse(standup.isOverdue)
 
-        val overdue = snapshot.openTasks[1]
-        assertTrue(overdue.isOverdue)
-        assertEquals("Overdue", overdue.subtitle)
-
-        val evening = snapshot.openTasks[2]
+        val evening = snapshot.openTasks[1]
         assertTrue(evening.isEvening)
         assertEquals("This Evening", evening.subtitle)
     }

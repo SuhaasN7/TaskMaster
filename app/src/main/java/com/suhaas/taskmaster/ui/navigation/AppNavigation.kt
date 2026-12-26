@@ -165,6 +165,12 @@ fun AppNavigation(
         }
     }
 
+    LaunchedEffect(drawerState.isOpen) {
+        if (drawerState.isOpen) {
+            viewModel.refreshCurrentTime()
+        }
+    }
+
     LaunchedEffect(viewModel, snackbarHostState) {
         viewModel.deletedTaskEvents.collectLatest { deletedTask ->
             val shortTitle = if (deletedTask.title.length > 32) {

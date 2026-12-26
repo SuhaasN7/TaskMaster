@@ -5,6 +5,7 @@ import com.suhaas.taskmaster.ui.icons.TaskMasterIcons
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -15,6 +16,7 @@ import com.suhaas.taskmaster.domain.model.ScheduleBucket
 import com.suhaas.taskmaster.domain.model.Task
 import com.suhaas.taskmaster.ui.components.TaskListSection
 import com.suhaas.taskmaster.ui.theme.PriorityHighColor
+import kotlinx.coroutines.delay
 import java.time.LocalDate
 
 @Composable
@@ -26,9 +28,20 @@ fun UpcomingScreen(
     viewModel: TaskViewModel = hiltViewModel()
 ) {
     val tasks by viewModel.upcomingTasks.collectAsStateWithLifecycle()
+    val todayEpochDay by viewModel.currentEpochDay.collectAsStateWithLifecycle()
+    val currentTimeMillis by viewModel.currentTimeMillis.collectAsStateWithLifecycle()
     val areas by viewModel.areas.collectAsStateWithLifecycle()
     val projects by viewModel.activeProjects.collectAsStateWithLifecycle()
     val tags by viewModel.tags.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            viewModel.refreshCurrentTime()
+            delay(30_000L)
+        }
+    }
+
+    val todayDate = LocalDate.ofEpochDay(todayEpochDay)
 
     TaskListScreen(
         title = "Upcoming",
@@ -54,7 +67,7 @@ fun UpcomingScreen(
         onStartTaskFocus = onStartTaskFocus,
         onOpenFocusTimer = onOpenFocusTimer,
         onAddTask = { draft ->
-            val tomorrowEpochDay = LocalDate.now().plusDays(1).toEpochDay()
+            val tomorrowEpochDay = todayDate.plusDays(1).toEpochDay()
             viewModel.addTaskDraft(
                 draft.copy(
                     scheduledDateEpochDay = draft.scheduledDateEpochDay ?: tomorrowEpochDay,
@@ -63,7 +76,12 @@ fun UpcomingScreen(
             )
         },
         sectionsProvider = { filteredTasks ->
-            val grouped = filteredTasks.groupBy { it.scheduledDateEpochDay }
+            // Read currentTimeMillis so day-grouping stays synced with live clock updates
+            val grouped = currentTimeMillis.let {
+                filteredTasks.groupBy { task ->
+                    viewModel.upcomingEpochDayFor(task) ?: task.scheduledDateEpochDay
+                }
+            }
             grouped.map { (epochDay, dayTasks) ->
                 TaskListSection(
                     id = "upcoming_day_${epochDay ?: "none"}",
@@ -72,7 +90,7 @@ fun UpcomingScreen(
                     header = if (epochDay != null) {
                         {
                             Text(
-                                text = formatUpcomingHeader(epochDay),
+                                text = formatUpcomingHeader(epochDay, today = todayDate),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.primary,

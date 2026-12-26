@@ -105,8 +105,8 @@ fun TodayScreen(
         val now = LocalTime.now()
         mutableIntStateOf(now.hour * 60 + now.minute)
     }
-    LaunchedEffect(viewMode) {
-        if (viewMode == TodayViewMode.TIMELINE) {
+    LaunchedEffect(viewMode, showOverdueReviewSheet) {
+        if (viewMode == TodayViewMode.TIMELINE || showOverdueReviewSheet) {
             while (true) {
                 val now = LocalTime.now()
                 currentMinuteOfDay = now.hour * 60 + now.minute
@@ -119,10 +119,10 @@ fun TodayScreen(
     val openCount = remember(combinedTasks) { combinedTasks.count { !it.isCompleted } }
     val completedCount = remember(combinedTasks) { combinedTasks.count { it.isCompleted } }
 
-    // Trigger rising All-Today-Done chord when open tasks drop from >0 to 0 with >=1 completed today
+    // Trigger rising All-Today-Done chord when open tasks drop from >0 to 0 with >=1 completed today and no overdue pending
     var previousOpenCount by remember { mutableIntStateOf(openCount) }
-    LaunchedEffect(openCount, completedCount) {
-        if (previousOpenCount > 0 && openCount == 0 && completedCount > 0) {
+    LaunchedEffect(openCount, completedCount, overdueTasks.size) {
+        if (previousOpenCount > 0 && openCount == 0 && completedCount > 0 && overdueTasks.isEmpty()) {
             delay(170L)
             feedbackManager.playCue(SoundCue.ALL_TODAY_DONE)
         }
@@ -205,7 +205,7 @@ fun TodayScreen(
                 }
 
                 AnimatedVisibility(
-                    visible = openCount == 0 && completedCount > 0,
+                    visible = openCount == 0 && completedCount > 0 && overdueTasks.isEmpty(),
                     enter = expandVertically(TaskMasterMotion.emphasizedTween(280)) +
                         fadeIn(TaskMasterMotion.emphasizedTween(260)) +
                         scaleIn(initialScale = 0.96f, animationSpec = TaskMasterMotion.emphasizedTween(260)),
@@ -278,7 +278,7 @@ fun TodayScreen(
                                     task = task,
                                     epochDay = selectedTimelineEpochDay,
                                     startTimeMinutes = pickedStartMinutes,
-                                    durationMinutes = 30
+                                    durationMinutes = null
                                 )
                             }
                         )
@@ -355,7 +355,15 @@ fun TodayScreen(
     if (showOverdueReviewSheet && overdueTasks.isNotEmpty()) {
         OverdueReviewSheet(
             overdueTasks = overdueTasks,
-            onMoveToToday = { task -> viewModel.moveTaskToDate(task, todayEpochDay) },
+            currentMinuteOfDay = currentMinuteOfDay,
+            onMoveToToday = { task, startMins, endMins ->
+                viewModel.moveTaskToDate(
+                    task = task,
+                    epochDay = todayEpochDay,
+                    startTimeMinutes = startMins,
+                    endTimeMinutes = endMins
+                )
+            },
             onMoveToTomorrow = { task -> viewModel.moveTaskToDate(task, todayEpochDay + 1L) },
             onMoveToSomeday = { task -> viewModel.moveTaskToSomeday(task) },
             onMarkDone = { task -> viewModel.toggleComplete(task) },

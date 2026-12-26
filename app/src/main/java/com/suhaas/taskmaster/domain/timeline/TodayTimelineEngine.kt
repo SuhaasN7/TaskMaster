@@ -9,13 +9,16 @@ import java.time.ZoneId
 data class TimelineBlock(
     val task: Task,
     val startMinutes: Int,
-    val endMinutes: Int,
-    val durationMinutes: Int,
+    val endMinutes: Int?,
+    val durationMinutes: Int?,
     val isNow: Boolean,
     val isPast: Boolean,
-    val remainingMinutes: Int,
+    val remainingMinutes: Int?,
     val elapsedFraction: Float
-)
+) {
+    val hasExplicitDuration: Boolean
+        get() = endMinutes != null && durationMinutes != null
+}
 
 data class TimelineGap(
     val startMinutes: Int,
@@ -89,7 +92,7 @@ object TodayTimelineEngine {
             .filter { it.scheduledTimeMinutes != null }
             .sortedWith(
                 compareBy<Task> { it.scheduledTimeMinutes!! }
-                    .thenBy { resolveEndMinutes(it) }
+                    .thenBy { resolveEndMinutes(it) ?: it.scheduledTimeMinutes!! }
                     .thenByDescending { it.priority.level }
                     .thenBy { it.sortOrder }
             )
@@ -109,8 +112,10 @@ object TodayTimelineEngine {
         for (task in timedTasks) {
             val start = task.scheduledTimeMinutes!!.coerceIn(0, MINUTES_PER_DAY - 1)
             val end = resolveEndMinutes(task)
-            val duration = (end - start).coerceAtLeast(1)
-            totalPlannedMinutes += duration
+            val duration = end?.let { (it - start).coerceAtLeast(1) }
+            if (duration != null) {
+                totalPlannedMinutes += duration
+            }
 
             if (maxEndSoFar >= 0 && start - maxEndSoFar >= MIN_FREE_GAP_MINUTES) {
                 val gapDuration = start - maxEndSoFar
@@ -127,10 +132,18 @@ object TodayTimelineEngine {
                 )
             }
 
-            val isNow = isToday && !task.isCompleted && currentMinuteOfDay in start until end
-            val isPast = isPastDay || (isToday && end <= currentMinuteOfDay)
-            val remaining = if (isNow) (end - currentMinuteOfDay).coerceAtLeast(1) else duration
-            val elapsedFraction = if (isNow) {
+            val isNow = end != null && isToday && !task.isCompleted && currentMinuteOfDay in start until end
+            val isPast = if (end != null) {
+                isPastDay || (isToday && end <= currentMinuteOfDay)
+            } else {
+                isPastDay || (isToday && start < currentMinuteOfDay)
+            }
+            val remaining = if (end != null && duration != null) {
+                if (isNow) (end - currentMinuteOfDay).coerceAtLeast(1) else duration
+            } else {
+                null
+            }
+            val elapsedFraction = if (isNow && duration != null) {
                 ((currentMinuteOfDay - start).toFloat() / duration.toFloat()).coerceIn(0f, 1f)
             } else if (isPast) {
                 1f
@@ -153,8 +166,9 @@ object TodayTimelineEngine {
                 )
             )
 
-            if (end > maxEndSoFar) {
-                maxEndSoFar = end
+            val effectiveEndForGap = end ?: start
+            if (effectiveEndForGap > maxEndSoFar) {
+                maxEndSoFar = effectiveEndForGap
             }
         }
 
@@ -169,13 +183,16 @@ object TodayTimelineEngine {
         )
     }
 
-    fun resolveEndMinutes(task: Task): Int {
-        val start = (task.scheduledTimeMinutes ?: 0).coerceIn(0, MINUTES_PER_DAY - 1)
-        val rawEnd = task.endTimeMinutes
-        return if (rawEnd != null && rawEnd > start) {
-            rawEnd.coerceAtMost(MINUTES_PER_DAY)
-        } else {
-            (start + DEFAULT_BLOCK_DURATION_MINUTES).coerceAtMost(MINUTES_PER_DAY)
+    fun resolveEndMinutes(task: Task): Int? {
+        val start = (task.scheduledTimeMinutes ?: return null).coerceIn(0, MINUTES_PER_DAY - 1)
+        val rawEnd = task.endTimeMinutes ?: return null
+        val endsNextDay = task.endDateEpochDay != null &&
+            task.scheduledDateEpochDay != null &&
+            task.endDateEpochDay > task.scheduledDateEpochDay
+        return when {
+            endsNextDay -> MINUTES_PER_DAY
+            rawEnd > start -> rawEnd.coerceAtMost(MINUTES_PER_DAY)
+            else -> null
         }
     }
 

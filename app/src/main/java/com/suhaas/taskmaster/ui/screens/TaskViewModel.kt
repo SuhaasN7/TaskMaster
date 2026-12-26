@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.ZoneId
 import javax.inject.Inject
 
 data class DailyFocusStats(
@@ -78,6 +79,9 @@ class TaskViewModel @Inject constructor(
     private val _currentEpochDay = MutableStateFlow(clockProvider.today().toEpochDay())
     val currentEpochDay: StateFlow<Long> = _currentEpochDay.asStateFlow()
 
+    private val _currentTimeMillis = MutableStateFlow(clockProvider.nowMillis())
+    val currentTimeMillis: StateFlow<Long> = _currentTimeMillis.asStateFlow()
+
     val tasks: StateFlow<List<Task>> = repository.getTasks()
         .stateIn(
             scope = viewModelScope,
@@ -97,11 +101,17 @@ class TaskViewModel @Inject constructor(
         sortTodayListByTime(
             list.filter { task ->
                 val isEvening = task.scheduleBucket == ScheduleBucket.EVENING
-                val scheduledForTodayOrPast = task.scheduledDateEpochDay != null && task.scheduledDateEpochDay <= today
-                val isTodayBucket = task.scheduleBucket == ScheduleBucket.TODAY
-                val openToday = task.status == TaskStatus.OPEN && !isEvening && (isTodayBucket || scheduledForTodayOrPast)
+                val isOverdueOpen = task.status == TaskStatus.OPEN &&
+                    task.scheduledDateEpochDay != null &&
+                    task.scheduledDateEpochDay < today
+                if (isOverdueOpen) return@filter false
+                val scheduledForToday = task.scheduledDateEpochDay == today
+                val isTodayBucket = task.scheduleBucket == ScheduleBucket.TODAY &&
+                    (task.scheduledDateEpochDay == null || task.scheduledDateEpochDay == today)
+                val openToday = task.status == TaskStatus.OPEN && !isEvening && (isTodayBucket || scheduledForToday)
                 val completedToday = task.status == TaskStatus.COMPLETED && !isEvening && isCompletedToday(task, today) &&
-                    (isTodayBucket || scheduledForTodayOrPast)
+                    (task.scheduleBucket == ScheduleBucket.TODAY ||
+                        (task.scheduledDateEpochDay != null && task.scheduledDateEpochDay <= today))
                 openToday || completedToday
             }
         )
@@ -110,23 +120,51 @@ class TaskViewModel @Inject constructor(
     val eveningTasks: StateFlow<List<Task>> = combine(tasks, currentEpochDay) { list, today ->
         sortTodayListByTime(
             list.filter { task ->
-                task.scheduleBucket == ScheduleBucket.EVENING &&
+                val isOverdueOpen = task.status == TaskStatus.OPEN &&
+                    task.scheduledDateEpochDay != null &&
+                    task.scheduledDateEpochDay < today
+                !isOverdueOpen &&
+                    task.scheduleBucket == ScheduleBucket.EVENING &&
                     (task.status == TaskStatus.OPEN || isCompletedToday(task, today))
             }
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val upcomingTasks: StateFlow<List<Task>> = combine(tasks, currentEpochDay) { list, today ->
-        list.filter { task ->
-            task.status == TaskStatus.OPEN &&
-                task.scheduledDateEpochDay != null &&
-                task.scheduledDateEpochDay > today
+    val upcomingTasks: StateFlow<List<Task>> = combine(
+        tasks,
+        currentEpochDay,
+        currentTimeMillis
+    ) { list, today, nowMillis ->
+        val zone = clockProvider.zoneId()
+        list.mapNotNull { task ->
+            val targetDay = resolveUpcomingEpochDay(
+                task = task,
+                todayEpochDay = today,
+                nowMillis = nowMillis,
+                zoneId = zone
+            ) ?: return@mapNotNull null
+            task to targetDay
         }.sortedWith(
-            compareBy<Task> { it.scheduledDateEpochDay }
-                .thenBy { it.scheduledTimeMinutes ?: Int.MAX_VALUE }
-                .thenByDescending { it.priority.level }
-        )
+            compareBy<Pair<Task, Long>> { it.second }
+                .thenBy { (task, targetDay) ->
+                    resolveUpcomingSortMinutes(
+                        task = task,
+                        upcomingEpochDay = targetDay,
+                        todayEpochDay = today,
+                        nowMillis = nowMillis,
+                        zoneId = zone
+                    )
+                }
+                .thenByDescending { it.first.priority.level }
+        ).map { it.first }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun upcomingEpochDayFor(task: Task): Long? = resolveUpcomingEpochDay(
+        task = task,
+        todayEpochDay = _currentEpochDay.value,
+        nowMillis = _currentTimeMillis.value,
+        zoneId = clockProvider.zoneId()
+    )
 
     val overdueTasks: StateFlow<List<Task>> = combine(tasks, currentEpochDay) { list, today ->
         list.filter { task ->
@@ -331,6 +369,7 @@ class TaskViewModel @Inject constructor(
 
     fun refreshCurrentDate() {
         val todayEpoch = clockProvider.today().toEpochDay()
+        _currentTimeMillis.value = clockProvider.nowMillis()
         if (_currentEpochDay.value != todayEpoch) {
             _currentEpochDay.value = todayEpoch
             widgetUpdater.refreshAllWidgets()
@@ -340,6 +379,15 @@ class TaskViewModel @Inject constructor(
             _timerElapsedSeconds.value = active.computeElapsedSeconds(clockProvider.nowMillis())
         }
         purgeExpiredTrash()
+    }
+
+    fun refreshCurrentTime() {
+        val todayEpoch = clockProvider.today().toEpochDay()
+        _currentTimeMillis.value = clockProvider.nowMillis()
+        if (_currentEpochDay.value != todayEpoch) {
+            _currentEpochDay.value = todayEpoch
+            widgetUpdater.refreshAllWidgets()
+        }
     }
 
     fun purgeExpiredTrash() {
@@ -369,6 +417,7 @@ class TaskViewModel @Inject constructor(
         recurrenceRule: RecurrenceRule = RecurrenceRule()
     ) {
         if (title.isBlank()) return
+        refreshCurrentTime()
         viewModelScope.launch {
             repository.addTask(
                 title = title.trim(),
@@ -394,6 +443,7 @@ class TaskViewModel @Inject constructor(
 
     fun addTaskDraft(draft: NewTaskDraft) {
         if (draft.title.isBlank()) return
+        refreshCurrentTime()
         viewModelScope.launch {
             val created = repository.createTaskWithExtras(draft)
             val now = clockProvider.nowMillis()
@@ -413,6 +463,7 @@ class TaskViewModel @Inject constructor(
     }
 
     fun updateTask(task: Task) {
+        refreshCurrentTime()
         viewModelScope.launch {
             repository.updateTask(task)
             if (task.status == TaskStatus.OPEN) {
@@ -686,6 +737,7 @@ class TaskViewModel @Inject constructor(
     // --- Reminders ---
 
     fun addReminder(task: Task, triggerAtMillis: Long, offsetMinutesBefore: Int? = null) {
+        refreshCurrentTime()
         viewModelScope.launch {
             val reminderId = repository.addReminder(
                 Reminder(
@@ -843,10 +895,12 @@ class TaskViewModel @Inject constructor(
         task: Task,
         epochDay: Long,
         startTimeMinutes: Int,
-        durationMinutes: Int = 30
+        durationMinutes: Int? = null
     ) {
         val safeStart = startTimeMinutes.coerceIn(0, 23 * 60 + 59)
-        val safeEnd = (safeStart + durationMinutes.coerceAtLeast(5)).coerceAtMost(24 * 60)
+        val safeEnd = durationMinutes?.let { mins ->
+            (safeStart + mins.coerceAtLeast(5)).coerceAtMost(24 * 60)
+        }
         moveTaskToDate(
             task = task,
             epochDay = epochDay,
@@ -1015,6 +1069,85 @@ class TaskViewModel @Inject constructor(
                     .thenBy { it.sortOrder }
                     .thenByDescending { it.priority.level }
             )
+
+        internal fun resolveUpcomingEpochDay(
+            task: Task,
+            todayEpochDay: Long,
+            nowMillis: Long,
+            zoneId: ZoneId
+        ): Long? {
+            if (task.status != TaskStatus.OPEN) return null
+
+            val nowTime = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalTime()
+            val currentMinuteOfDay = nowTime.hour * 60 + nowTime.minute
+
+            val scheduledDay = task.scheduledDateEpochDay
+                ?: if (task.scheduleBucket == ScheduleBucket.TODAY || task.scheduleBucket == ScheduleBucket.EVENING) {
+                    todayEpochDay
+                } else {
+                    null
+                }
+
+            // 1. Scheduled for a future calendar day (tomorrow or later)
+            if (scheduledDay != null && scheduledDay > todayEpochDay) {
+                return scheduledDay
+            }
+
+            // 2. Scheduled for today at a time still ahead (start time or deadline time)
+            if (scheduledDay == todayEpochDay) {
+                val hasFutureStartTime = task.scheduledTimeMinutes != null &&
+                    task.scheduledTimeMinutes >= currentMinuteOfDay
+                val hasFutureDeadlineToday = task.deadlineEpochDay == todayEpochDay &&
+                    task.deadlineTimeMinutes != null &&
+                    task.deadlineTimeMinutes >= currentMinuteOfDay
+                if (hasFutureStartTime || hasFutureDeadlineToday) {
+                    return todayEpochDay
+                }
+            }
+
+            // 3. Any open task with an active future reminder (including untimed/unscheduled tasks)
+            val earliestFutureReminderMillis = task.reminders
+                .asSequence()
+                .filter { it.isEnabled && !it.isTriggered && it.triggerAtMillis > nowMillis }
+                .minOfOrNull { it.triggerAtMillis }
+            if (earliestFutureReminderMillis != null) {
+                return Instant.ofEpochMilli(earliestFutureReminderMillis)
+                    .atZone(zoneId)
+                    .toLocalDate()
+                    .toEpochDay()
+            }
+
+            return null
+        }
+
+        internal fun resolveUpcomingSortMinutes(
+            task: Task,
+            upcomingEpochDay: Long,
+            todayEpochDay: Long,
+            nowMillis: Long,
+            zoneId: ZoneId
+        ): Int {
+            val effectiveScheduledDay = task.scheduledDateEpochDay
+                ?: if (task.scheduleBucket == ScheduleBucket.TODAY || task.scheduleBucket == ScheduleBucket.EVENING) {
+                    todayEpochDay
+                } else {
+                    null
+                }
+            if (effectiveScheduledDay == upcomingEpochDay && task.scheduledTimeMinutes != null) {
+                return task.scheduledTimeMinutes
+            }
+            if (task.deadlineEpochDay == upcomingEpochDay && task.deadlineTimeMinutes != null) {
+                return task.deadlineTimeMinutes
+            }
+            val reminderMinutes = task.reminders
+                .asSequence()
+                .filter { it.isEnabled && !it.isTriggered && it.triggerAtMillis > nowMillis }
+                .map { Instant.ofEpochMilli(it.triggerAtMillis).atZone(zoneId) }
+                .filter { it.toLocalDate().toEpochDay() == upcomingEpochDay }
+                .map { it.hour * 60 + it.minute }
+                .minOrNull()
+            return reminderMinutes ?: Int.MAX_VALUE
+        }
 
         fun phaseDefaultSeconds(phase: PomodoroPhase): Int? = when (phase) {
             PomodoroPhase.FOCUS -> 25 * 60

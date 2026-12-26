@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -110,6 +111,7 @@ fun SwipeableTaskRow(
     isDragging: Boolean = false,
     selectionMode: Boolean = false,
     isSelected: Boolean = false,
+    confirmBeforeDelete: Boolean = false,
     onToggleSelect: () -> Unit = {},
     onTaskClick: () -> Unit,
     onToggleComplete: () -> Unit,
@@ -119,16 +121,38 @@ fun SwipeableTaskRow(
     modifier: Modifier = Modifier
 ) {
     val currentOnDelete by rememberUpdatedState(onDelete)
-    val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            if (!selectionMode && value == SwipeToDismissBoxValue.EndToStart) {
-                currentOnDelete()
-                true
-            } else {
-                false
-            }
-        }
-    )
+    val currentSelectionMode by rememberUpdatedState(selectionMode)
+    val currentConfirmBeforeDelete by rememberUpdatedState(confirmBeforeDelete)
+    val density = LocalDensity.current
+    val positionalThreshold = SwipeToDismissBoxDefaults.positionalThreshold
+
+    // Use non-saveable remember keyed on (task.id, task.updatedAt) instead of
+    // rememberSwipeToDismissBoxState (which uses rememberSaveable) so restoring a deleted
+    // task via Undo or Trash always starts Settled instead of stuck in EndToStart.
+    val dismissState = remember(task.id, task.updatedAt, density) {
+        var deleteDispatched = false
+        SwipeToDismissBoxState(
+            initialValue = SwipeToDismissBoxValue.Settled,
+            density = density,
+            confirmValueChange = { value ->
+                if (!currentSelectionMode && value == SwipeToDismissBoxValue.EndToStart) {
+                    if (currentConfirmBeforeDelete) {
+                        currentOnDelete()
+                        false
+                    } else {
+                        if (!deleteDispatched) {
+                            deleteDispatched = true
+                            currentOnDelete()
+                        }
+                        true
+                    }
+                } else {
+                    false
+                }
+            },
+            positionalThreshold = positionalThreshold
+        )
+    }
 
     SwipeToDismissBox(
         state = dismissState,

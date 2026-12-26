@@ -138,14 +138,29 @@ object WidgetDataLoader {
     ): TodayWidgetSnapshot {
         val active = allTasks.filter { !it.isDeleted }
         val openDay = active.filter { task ->
+            val isOverdue = task.scheduledDateEpochDay != null && task.scheduledDateEpochDay < todayEpochDay
             task.status == TaskStatus.OPEN &&
+                !isOverdue &&
                 task.scheduleBucket != ScheduleBucket.EVENING &&
-                (task.scheduleBucket == ScheduleBucket.TODAY ||
-                    (task.scheduledDateEpochDay != null && task.scheduledDateEpochDay <= todayEpochDay))
-        }
+                (task.scheduledDateEpochDay == todayEpochDay ||
+                    (task.scheduleBucket == ScheduleBucket.TODAY && task.scheduledDateEpochDay == null))
+        }.sortedWith(
+            compareBy<Task> { it.scheduledTimeMinutes ?: Int.MAX_VALUE }
+                .thenBy { it.endTimeMinutes ?: Int.MAX_VALUE }
+                .thenBy { it.sortOrder }
+                .thenByDescending { it.priority.level }
+        )
         val openEvening = active.filter { task ->
-            task.status == TaskStatus.OPEN && task.scheduleBucket == ScheduleBucket.EVENING
-        }
+            val isOverdue = task.scheduledDateEpochDay != null && task.scheduledDateEpochDay < todayEpochDay
+            task.status == TaskStatus.OPEN &&
+                !isOverdue &&
+                task.scheduleBucket == ScheduleBucket.EVENING
+        }.sortedWith(
+            compareBy<Task> { it.scheduledTimeMinutes ?: Int.MAX_VALUE }
+                .thenBy { it.endTimeMinutes ?: Int.MAX_VALUE }
+                .thenBy { it.sortOrder }
+                .thenByDescending { it.priority.level }
+        )
         val combinedOpen = openDay + openEvening
 
         val completedToday = active.count { task ->
@@ -213,10 +228,11 @@ object WidgetDataLoader {
         }
 
         val openToday = active.count { task ->
-            task.status == TaskStatus.OPEN && (
-                task.scheduleBucket == ScheduleBucket.TODAY ||
-                    task.scheduleBucket == ScheduleBucket.EVENING ||
-                    (task.scheduledDateEpochDay != null && task.scheduledDateEpochDay <= todayEpochDay)
+            val isOverdue = task.scheduledDateEpochDay != null && task.scheduledDateEpochDay < todayEpochDay
+            task.status == TaskStatus.OPEN && !isOverdue && (
+                task.scheduledDateEpochDay == todayEpochDay ||
+                    ((task.scheduleBucket == ScheduleBucket.TODAY || task.scheduleBucket == ScheduleBucket.EVENING) &&
+                        task.scheduledDateEpochDay == null)
                 )
         }
 

@@ -1,10 +1,15 @@
 package com.suhaas.taskmaster.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,13 +17,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -27,6 +30,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,10 +44,25 @@ import androidx.compose.ui.unit.dp
 import com.suhaas.taskmaster.domain.model.Task
 import com.suhaas.taskmaster.ui.icons.TaskMasterIcons
 import com.suhaas.taskmaster.ui.screens.formatEpochDay
+import com.suhaas.taskmaster.ui.screens.formatTimeMinutes
 import com.suhaas.taskmaster.ui.theme.LocalIsEInkTheme
+import com.suhaas.taskmaster.ui.theme.TaskMasterMotion
 import com.suhaas.taskmaster.ui.theme.Things3Blue
 import com.suhaas.taskmaster.ui.theme.Things3LogbookGreen
 import com.suhaas.taskmaster.ui.theme.Things3SomedayAmber
+
+internal fun nextHalfHourSlotMinutes(currentMinuteOfDay: Int): Int? {
+    val next = ((currentMinuteOfDay.coerceAtLeast(0) / 30) + 1) * 30
+    return if (next in 1 until 24 * 60) next else null
+}
+
+internal fun computeRescheduledEndMinutes(task: Task, newStartMinutes: Int): Int? {
+    val oldStart = task.scheduledTimeMinutes ?: return null
+    val oldEnd = task.endTimeMinutes ?: return null
+    val duration = oldEnd - oldStart
+    if (duration <= 0) return null
+    return (newStartMinutes + duration).coerceAtMost(24 * 60)
+}
 
 @Composable
 fun OverdueReviewBanner(
@@ -85,7 +107,8 @@ fun OverdueReviewBanner(
 @Composable
 fun OverdueReviewSheet(
     overdueTasks: List<Task>,
-    onMoveToToday: (Task) -> Unit,
+    currentMinuteOfDay: Int,
+    onMoveToToday: (task: Task, startMinutes: Int?, endMinutes: Int?) -> Unit,
     onMoveToTomorrow: (Task) -> Unit,
     onMoveToSomeday: (Task) -> Unit,
     onMarkDone: (Task) -> Unit,
@@ -96,6 +119,10 @@ fun OverdueReviewSheet(
             onDismiss()
         }
     }
+
+    var expandedRescheduleTaskId by remember { mutableStateOf<Long?>(null) }
+    var pickingTimeForTask by remember { mutableStateOf<Task?>(null) }
+    val nextSlot = remember(currentMinuteOfDay) { nextHalfHourSlotMinutes(currentMinuteOfDay) }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -126,9 +153,14 @@ fun OverdueReviewSheet(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 420.dp)
+                    .heightIn(max = 460.dp)
             ) {
                 items(overdueTasks, key = { it.id }) { task ->
+                    val startMins = task.scheduledTimeMinutes
+                    val endMins = task.endTimeMinutes
+                    val isTimeAlreadyPassed = startMins != null && startMins < currentMinuteOfDay
+                    val isRescheduleExpanded = expandedRescheduleTaskId == task.id && isTimeAlreadyPassed
+
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                         shape = RoundedCornerShape(16.dp),
@@ -148,8 +180,14 @@ fun OverdueReviewSheet(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 val datePart = task.scheduledDateEpochDay?.let { formatEpochDay(it) }
+                                val timePart = when {
+                                    startMins != null && endMins != null && endMins > startMins ->
+                                        "${formatTimeMinutes(startMins)} – ${formatTimeMinutes(endMins)}"
+                                    startMins != null -> formatTimeMinutes(startMins)
+                                    else -> null
+                                }
                                 val originPart = task.project?.title ?: task.area?.title
-                                val sub = listOfNotNull(datePart, originPart).joinToString(" · ")
+                                val sub = listOfNotNull(datePart, timePart, originPart).joinToString(" · ")
                                 if (sub.isNotEmpty()) {
                                     Text(
                                         text = sub,
@@ -165,26 +203,34 @@ fun OverdueReviewSheet(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Button(
-                                    onClick = { onMoveToToday(task) },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Things3Blue,
-                                        contentColor = Color.White
-                                    ),
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                TriagePillButton(
+                                    label = "Today",
+                                    selected = isRescheduleExpanded,
+                                    onClick = {
+                                        if (isTimeAlreadyPassed) {
+                                            expandedRescheduleTaskId =
+                                                if (expandedRescheduleTaskId == task.id) null else task.id
+                                        } else {
+                                            expandedRescheduleTaskId = null
+                                            onMoveToToday(task, task.scheduledTimeMinutes, task.endTimeMinutes)
+                                        }
+                                    },
                                     modifier = Modifier.weight(1f)
-                                ) {
-                                    Text("Today", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                                }
+                                )
                                 TriagePillButton(
                                     label = "Tomorrow",
-                                    onClick = { onMoveToTomorrow(task) },
+                                    onClick = {
+                                        expandedRescheduleTaskId = null
+                                        onMoveToTomorrow(task)
+                                    },
                                     modifier = Modifier.weight(1f)
                                 )
                                 TriagePillButton(
                                     label = "Someday",
-                                    onClick = { onMoveToSomeday(task) },
+                                    onClick = {
+                                        expandedRescheduleTaskId = null
+                                        onMoveToSomeday(task)
+                                    },
                                     modifier = Modifier.weight(1f)
                                 )
                                 Surface(
@@ -193,7 +239,10 @@ fun OverdueReviewSheet(
                                     modifier = Modifier
                                         .size(36.dp)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .clickable { onMarkDone(task) }
+                                        .clickable {
+                                            expandedRescheduleTaskId = null
+                                            onMarkDone(task)
+                                        }
                                 ) {
                                     Row(
                                         horizontalArrangement = Arrangement.Center,
@@ -208,11 +257,77 @@ fun OverdueReviewSheet(
                                     }
                                 }
                             }
+
+                            AnimatedVisibility(
+                                visible = isRescheduleExpanded,
+                                enter = expandVertically(TaskMasterMotion.emphasizedTween(200)) + fadeIn(),
+                                exit = shrinkVertically(TaskMasterMotion.emphasizedTween(160)) + fadeOut()
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                                    )
+                                    Text(
+                                        text = "${formatTimeMinutes(startMins ?: 0)} has passed · pick a time for today",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        if (nextSlot != null) {
+                                            val nextEnd = computeRescheduledEndMinutes(task, nextSlot)
+                                            TriagePillButton(
+                                                label = formatTimeMinutes(nextSlot),
+                                                onClick = {
+                                                    expandedRescheduleTaskId = null
+                                                    onMoveToToday(task, nextSlot, nextEnd)
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        TriagePillButton(
+                                            label = "Pick time",
+                                            onClick = { pickingTimeForTask = task },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TriagePillButton(
+                                            label = "No time",
+                                            onClick = {
+                                                expandedRescheduleTaskId = null
+                                                onMoveToToday(task, null, null)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    val targetTask = pickingTimeForTask
+    if (targetTask != null) {
+        val initialMins = nextSlot ?: currentMinuteOfDay.coerceIn(0, 23 * 60 + 59)
+        SimpleTimePickerDialog(
+            initialHour = (initialMins / 60).coerceIn(0, 23),
+            initialMinute = (initialMins % 60).coerceIn(0, 59),
+            title = "Reschedule for Today",
+            confirmLabel = "Move to Today",
+            onDismiss = { pickingTimeForTask = null },
+            onConfirm = { hour, minute ->
+                val pickedStart = hour * 60 + minute
+                val shiftedEnd = computeRescheduledEndMinutes(targetTask, pickedStart)
+                pickingTimeForTask = null
+                expandedRescheduleTaskId = null
+                onMoveToToday(targetTask, pickedStart, shiftedEnd)
+            }
+        )
     }
 }
 
@@ -220,10 +335,21 @@ fun OverdueReviewSheet(
 private fun TriagePillButton(
     label: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    selected: Boolean = false
 ) {
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) Things3Blue else MaterialTheme.colorScheme.surface,
+        animationSpec = TaskMasterMotion.emphasizedTween(160),
+        label = "triagePillBg"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+        animationSpec = TaskMasterMotion.emphasizedTween(160),
+        label = "triagePillText"
+    )
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = bgColor,
         shape = RoundedCornerShape(10.dp),
         modifier = modifier
             .height(36.dp)
@@ -237,8 +363,8 @@ private fun TriagePillButton(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = contentColor,
                 maxLines = 1
             )
         }

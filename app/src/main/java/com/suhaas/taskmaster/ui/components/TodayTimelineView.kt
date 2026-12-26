@@ -716,16 +716,18 @@ private fun TimelineBlockRow(
                 color = if (block.isNow) Things3PomodoroCoral else MaterialTheme.colorScheme.secondary,
                 maxLines = 1
             )
-            Text(
-                text = TodayTimelineEngine.formatDurationShort(block.durationMinutes),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = GoogleSansFontFamily,
-                    fontFeatureSettings = "tnum",
-                    fontSize = 10.sp
-                ),
-                color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.72f),
-                maxLines = 1
-            )
+            block.durationMinutes?.let { duration ->
+                Text(
+                    text = TodayTimelineEngine.formatDurationShort(duration),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = GoogleSansFontFamily,
+                        fontFeatureSettings = "tnum",
+                        fontSize = 10.sp
+                    ),
+                    color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.72f),
+                    maxLines = 1
+                )
+            }
         }
 
         // Center: Minimal Pulse Spine (dot + hairline)
@@ -806,7 +808,11 @@ private fun TimelineBlockRow(
                             text = task.title,
                             completed = task.isCompleted
                         )
-                        val rangeLabel = "${formatTimeMinutes(block.startMinutes)} – ${formatTimeMinutes(block.endMinutes)}"
+                        val rangeLabel = if (block.endMinutes != null) {
+                            "${formatTimeMinutes(block.startMinutes)} – ${formatTimeMinutes(block.endMinutes)}"
+                        } else {
+                            formatTimeMinutes(block.startMinutes)
+                        }
                         val origin = task.project?.title ?: task.area?.title
                         val metaLine = if (origin != null) "$rangeLabel · $origin" else rangeLabel
                         FlowRow(
@@ -861,11 +867,13 @@ private fun TimelineBlockRow(
                 }
 
                 // Active "Up Now" footer with elapsed progress bar + Focus remaining pill
+                val remainingMinutes = block.remainingMinutes
                 AnimatedVisibility(
-                    visible = block.isNow && !task.isCompleted,
+                    visible = block.isNow && !task.isCompleted && remainingMinutes != null,
                     enter = expandVertically(TaskMasterMotion.emphasizedTween(220)) + fadeIn(),
                     exit = shrinkVertically(TaskMasterMotion.emphasizedTween(180)) + fadeOut()
                 ) {
+                    val safeRemaining = remainingMinutes ?: 0
                     Column(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.padding(top = 9.dp)
@@ -893,7 +901,7 @@ private fun TimelineBlockRow(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "● Up Now · ${TodayTimelineEngine.formatDurationShort(block.remainingMinutes)} left",
+                                text = "● Up Now · ${TodayTimelineEngine.formatDurationShort(safeRemaining)} left",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Things3PomodoroCoral,
@@ -904,10 +912,10 @@ private fun TimelineBlockRow(
                                 shape = CircleShape,
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .clickable { onOpenFocus(block.remainingMinutes) }
+                                    .clickable { onOpenFocus(safeRemaining) }
                             ) {
                                 Text(
-                                    text = "Focus ${TodayTimelineEngine.formatDurationShort(block.remainingMinutes)}",
+                                    text = "Focus ${TodayTimelineEngine.formatDurationShort(safeRemaining)}",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color.White,
